@@ -9,8 +9,8 @@ enum ShelfDockEdge {
 
 @MainActor
 final class ShelfPanel: NSPanel {
-    private static let compactSize = NSSize(width: 240, height: 214)
-    private static let expandedSize = NSSize(width: 424, height: 356)
+    private static let compactSize = NSSize(width: 248, height: 222)
+    private static let expandedSize = NSSize(width: 436, height: 376)
     private static let dockedSize = NSSize(width: 14, height: 108)
     private static let screenEdgeMargin: CGFloat = 12
     private static let autoDockSnapThreshold: CGFloat = 8
@@ -153,6 +153,21 @@ final class ShelfPanel: NSPanel {
         let boundsRect = NSRect(origin: .zero, size: frame.size)
 
         #if compiler(>=6.2)
+        if #available(macOS 26.0, *), materialStyle == .clearGlass && dockedEdge == nil {
+            // Control Center–style transparent canvas: individual SwiftUI `.glassEffect(.clear)`
+            // cards and capsule buttons float directly over the desktop with true crystal refraction.
+            if let glass = directGlassViewStorage as? NSGlassEffectView {
+                glass.contentView = nil
+            }
+            trackingView.removeFromSuperview()
+            trackingView.frame = boundsRect
+            if contentView !== trackingView {
+                contentView = trackingView
+            }
+            hasShadow = false
+            return
+        }
+        hasShadow = true
         if #available(macOS 26.0, *), materialStyle != .solidDark {
             let glass: NSGlassEffectView
             if let existing = directGlassViewStorage as? NSGlassEffectView {
@@ -400,7 +415,7 @@ final class ShelfPanel: NSPanel {
         dockedEdge = edge
         store.isDockedToEdge = true
         trackingView.isDockedMode = true
-        updateSurfaceCornerRadius(Self.dockedCornerRadius)
+        applyContentSurface(cornerRadius: Self.dockedCornerRadius)
         syncGlobalEscapeState()
 
         let sf = targetScreen.frame
@@ -429,7 +444,7 @@ final class ShelfPanel: NSPanel {
         dockedEdge = nil
         store.isDockedToEdge = false
         trackingView.isDockedMode = false
-        updateSurfaceCornerRadius(Self.expandedCornerRadius)
+        applyContentSurface(cornerRadius: Self.expandedCornerRadius)
         store.refreshAvailability()
 
         let activeScreen = screen ?? NSScreen.main ?? NSScreen.screens.first

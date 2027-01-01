@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func syncSettingsToComponents() {
         shakeDetector.apply(settings: settings)
         store.removeAfterDragOut = settings.removeAfterDragOut
+        store.materialStyle = settings.materialStyle
         shelfPanel?.autoHideWhenEmpty = settings.autoHideWhenEmpty
         shelfPanel?.materialStyle = settings.materialStyle
 

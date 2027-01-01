@@ -16,25 +16,37 @@ struct ShelfContentView: View {
     let onClose: () -> Void
     let onQuit: () -> Void
 
+    private var usesModularClearGlass: Bool {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            return store.materialStyle == .clearGlass
+        }
+        #endif
+        return false
+    }
+
     var body: some View {
         Group {
             if store.isDockedToEdge {
                 dockedBreathingTab
-            } else {
+            } else if store.isEmpty {
                 VStack(spacing: 8) {
                     liquidHeader
-
-                    if store.isEmpty {
-                        emptyStateView
-                    } else {
-                        HStack(spacing: 10) {
-                            groupListIsland
-                            rightActionIsland
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
-                    }
+                    emptyStateView
                 }
+                .modifier(ClearGlassCardModifier(enabled: usesModularClearGlass, cornerRadius: 24))
+                .padding(usesModularClearGlass ? 6 : 0)
+            } else {
+                HStack(spacing: 10) {
+                    VStack(spacing: 6) {
+                        liquidHeader
+                        groupListIsland
+                    }
+                    .modifier(ClearGlassCardModifier(enabled: usesModularClearGlass, cornerRadius: 22))
+
+                    rightActionIsland
+                }
+                .padding(usesModularClearGlass ? 6 : 10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -366,20 +378,17 @@ struct ShelfContentView: View {
                         .opacity(0.6)
                 }
                 .foregroundStyle(hasImages ? .primary : .tertiary)
-                .padding(.horizontal, 9)
-                .frame(height: 27)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
                 .frame(maxWidth: .infinity)
-                .background(
-                    Color.primary.opacity(hasImages ? 0.08 : 0.03),
-                    in: Capsule()
-                )
+                .modifier(ClearGlassCapsuleModifier(enabled: usesModularClearGlass, active: hasImages))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .disabled(!hasImages)
             .help("图片标注 / 转格式 / 去 EXIF / 拼图合 PDF")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
 
             railButton(icon: "doc.on.clipboard", label: "复制", help: "复制全部到剪贴板", enabled: !allItems.isEmpty) {
                 FileActions.copyToClipboard(items: allItems)
@@ -389,8 +398,8 @@ struct ShelfContentView: View {
                 store.clearAll()
             }
         }
-        .padding(4)
-        .frame(width: 88)
+        .padding(.vertical, usesModularClearGlass ? 2 : 4)
+        .frame(width: 90)
     }
 
     private func railButton(
@@ -413,15 +422,12 @@ struct ShelfContentView: View {
             .foregroundStyle(
                 !enabled
                     ? Color.secondary.opacity(0.32)
-                    : (isDestructive ? Color.red.opacity(0.90) : Color.primary)
+                    : (isDestructive ? Color.red.opacity(0.92) : Color.primary)
             )
-            .padding(.horizontal, 9)
-            .frame(height: 27)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
             .frame(maxWidth: .infinity)
-            .background(
-                Color.primary.opacity(enabled ? 0.08 : 0.03),
-                in: Capsule()
-            )
+            .modifier(ClearGlassCapsuleModifier(enabled: usesModularClearGlass, active: enabled))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -843,5 +849,51 @@ private final class DragCatcherView: NSView {
     override func mouseUp(with event: NSEvent) {
         mouseDownEvent = nil
         didStartDrag = false
+    }
+}
+
+// MARK: - Native SwiftUI Liquid Glass Modifiers (Control Center Style)
+
+private struct ClearGlassCardModifier: ViewModifier {
+    let enabled: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if enabled, #available(macOS 26.0, *) {
+            content
+                .glassEffect(.clear, in: .rect(cornerRadius: cornerRadius))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+private struct ClearGlassCapsuleModifier: ViewModifier {
+    let enabled: Bool
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if enabled, #available(macOS 26.0, *) {
+            content
+                .glassEffect(active ? .clear.interactive() : .clear, in: .capsule)
+        } else {
+            content
+                .background(
+                    Color.primary.opacity(active ? 0.08 : 0.03),
+                    in: Capsule()
+                )
+        }
+        #else
+        content
+            .background(
+                Color.primary.opacity(active ? 0.08 : 0.03),
+                in: Capsule()
+            )
+        #endif
     }
 }
