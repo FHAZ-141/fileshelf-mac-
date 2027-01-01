@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let shakeDetector = ShakeDetector()
     private let folderWatcher = FolderWatcher()
     private let floatingImageManager = FloatingImageManager()
+    private let imageAnnotator = ImageAnnotatorController()
     private let updateChecker = UpdateChecker()
     private let settings = SettingsStore()
     private let store = ShelfStore()
@@ -38,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store,
             onPinImage: { [weak self] url in
                 self?.floatingImageManager.pinImage(at: url)
+            },
+            onAnnotateImage: { [weak self] url in
+                self?.openImageAnnotator(for: url)
             },
             onCaptureScreenshot: { [weak self] in
                 self?.presentScreenshotModeBar()
@@ -115,9 +119,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shakeDetector.stop()
         folderWatcher.stopAll()
         floatingImageManager.closeAll()
-        store.clearAll()
+        store.clearAll(recordInHistory: false)
         ShelfStore.cleanupCacheDirectory()
         DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    private func openImageAnnotator(for url: URL) {
+        imageAnnotator.openAnnotator(for: url) { [weak self] savedURL, displayName in
+            guard let self else { return }
+            if self.settings.copyScreenshotToClipboard, let img = NSImage(contentsOf: savedURL) {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.writeObjects([img])
+            }
+            self.store.addCachedFile(at: savedURL, suggestedName: displayName)
+            self.showShelfBelowStatusItem()
+        }
     }
 
     private func registerAllHotKeys() {

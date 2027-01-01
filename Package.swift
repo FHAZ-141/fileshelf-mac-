@@ -17,6 +17,7 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("ImageIO"),
+                .linkedFramework("PDFKit"),
                 .linkedFramework("QuickLookThumbnailing"),
                 .linkedFramework("QuickLookUI"),
                 .linkedFramework("ScreenCaptureKit"),

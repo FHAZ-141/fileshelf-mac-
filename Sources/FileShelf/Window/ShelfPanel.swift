@@ -44,6 +44,7 @@ final class ShelfPanel: NSPanel {
     init(
         store: ShelfStore,
         onPinImage: @escaping (URL) -> Void,
+        onAnnotateImage: @escaping (URL) -> Void,
         onCaptureScreenshot: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
         onCheckForUpdates: @escaping () -> Void,
@@ -103,6 +104,7 @@ final class ShelfPanel: NSPanel {
                 self.quickLookController.preview(items: items, from: self)
             },
             onPinImage: onPinImage,
+            onAnnotateImage: onAnnotateImage,
             onDockToEdge: { [weak self] in
                 self?.dockToNearestEdge(animated: true)
             },

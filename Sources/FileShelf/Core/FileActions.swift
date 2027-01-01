@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import ImageIO
+import PDFKit
 import QuickLookUI
 import UniformTypeIdentifiers
 import Vision
@@ -250,6 +251,179 @@ enum FileActions {
                 pb.setString(combined, forType: .string)
                 store.addPlainText(combined)
             }
+        }
+    }
+
+    static func stripEXIF(items: [ShelfItem], store: ShelfStore) {
+        let imageURLs = items.compactMap { isImageItem($0) ? $0.fileURL : nil }
+        guard !imageURLs.isEmpty, let cacheDir = try? ShelfStore.ensureCacheDirectory() else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var outputs: [(URL, String)] = []
+
+            for url in imageURLs {
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                    continue
+                }
+                let ext = url.pathExtension.lowercased()
+                let isPNG = (ext == "png")
+                let targetType: UTType = isPNG ? .png : .jpeg
+                let targetExt = isPNG ? "png" : "jpg"
+                let stem = url.deletingPathExtension().lastPathComponent
+                let shortID = String(UUID().uuidString.prefix(4)).lowercased()
+                let destURL = cacheDir.appendingPathComponent("\(stem)-clean-\(shortID).\(targetExt)")
+
+                guard let dest = CGImageDestinationCreateWithURL(
+                    destURL as CFURL,
+                    targetType.identifier as CFString,
+                    1,
+                    nil
+                ) else { continue }
+
+                var props: [CFString: Any] = [:]
+                if !isPNG {
+                    props[kCGImageDestinationLossyCompressionQuality] = 0.92
+                }
+                // Writing raw CGImage without source metadata strips 100% of EXIF/GPS/TIFF/IPTC tags.
+                CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+                if CGImageDestinationFinalize(dest) {
+                    outputs.append((destURL, "\(stem)-无EXIF.\(targetExt)"))
+                }
+            }
+
+            guard !outputs.isEmpty else { return }
+            Task { @MainActor in
+                let batchID = outputs.count > 1 ? UUID() : nil
+                for (url, name) in outputs {
+                    store.addCachedFile(at: url, suggestedName: name, intoBatchGroupID: batchID)
+                }
+            }
+        }
+    }
+
+    static func mergeImagesToPDF(items: [ShelfItem], store: ShelfStore) {
+        let imageURLs = items.compactMap { isImageItem($0) ? $0.fileURL : nil }
+        guard imageURLs.count >= 2, let cacheDir = try? ShelfStore.ensureCacheDirectory() else { return }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let displayName = "Merged-\(formatter.string(from: Date())).pdf"
+        let destURL = cacheDir.appendingPathComponent(displayName)
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let doc = PDFDocument()
+            var pageIndex = 0
+            for url in imageURLs {
+                guard let image = NSImage(contentsOf: url),
+                      let page = PDFPage(image: image) else { continue }
+                doc.insert(page, at: pageIndex)
+                pageIndex += 1
+            }
+
+            guard pageIndex > 0, doc.write(to: destURL) else { return }
+            Task { @MainActor in
+                store.addCachedFile(at: destURL, suggestedName: displayName)
+            }
+        }
+    }
+
+    static func stitchImagesVertically(items: [ShelfItem], store: ShelfStore) {
+        let imageURLs = items.compactMap { isImageItem($0) ? $0.fileURL : nil }
+        guard imageURLs.count >= 2, let cacheDir = try? ShelfStore.ensureCacheDirectory() else { return }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let displayName = "Stitched-\(formatter.string(from: Date())).png"
+        let destURL = cacheDir.appendingPathComponent(displayName)
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var cgImages: [CGImage] = []
+            for url in imageURLs {
+                if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                   let img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                    cgImages.append(img)
+                }
+            }
+            guard cgImages.count >= 2 else { return }
+
+            let maxW = cgImages.map(\.width).max() ?? 1080
+            let targetWidth = min(maxW, 2400)
+            let scaledHeights = cgImages.map { img -> Int in
+                let ratio = CGFloat(targetWidth) / CGFloat(max(1, img.width))
+                return max(1, Int((CGFloat(img.height) * ratio).rounded()))
+            }
+            let totalHeight = scaledHeights.reduce(0, +)
+            guard totalHeight > 0 else { return }
+
+            guard let ctx = CGContext(
+                data: nil,
+                width: targetWidth,
+                height: totalHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+
+            ctx.interpolationQuality = .high
+            var cursorY = totalHeight
+            for (img, h) in zip(cgImages, scaledHeights) {
+                cursorY -= h
+                ctx.draw(img, in: CGRect(x: 0, y: cursorY, width: targetWidth, height: h))
+            }
+
+            guard let stitched = ctx.makeImage(),
+                  let dest = CGImageDestinationCreateWithURL(
+                      destURL as CFURL,
+                      UTType.png.identifier as CFString,
+                      1,
+                      nil
+                  ) else { return }
+
+            CGImageDestinationAddImage(dest, stitched, nil)
+            guard CGImageDestinationFinalize(dest) else { return }
+
+            Task { @MainActor in
+                store.addCachedFile(at: destURL, suggestedName: displayName)
+            }
+        }
+    }
+
+    static func promptRename(item: ShelfItem, store: ShelfStore) {
+        guard !item.isMissing, let url = item.fileURL else { return }
+
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "重命名文件"
+        if case .localFile = item.kind {
+            alert.informativeText = "将直接重命名本地文件，并同步更新暂存架引用。"
+        } else {
+            alert.informativeText = "修改此临时文件的名称，拖出后将使用新文件名。"
+        }
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = item.displayName
+        alert.accessoryView = field
+        alert.addButton(withTitle: "重命名")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            let trimmed = field.stringValue
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "/", with: "-")
+            guard !trimmed.isEmpty, trimmed != item.displayName else { return }
+
+            let ext = url.pathExtension
+            let finalName: String
+            if !ext.isEmpty && (trimmed as NSString).pathExtension.isEmpty {
+                finalName = "\(trimmed).\(ext)"
+            } else {
+                finalName = trimmed
+            }
+            _ = store.renameItem(id: item.id, newFileName: finalName)
         }
     }
 

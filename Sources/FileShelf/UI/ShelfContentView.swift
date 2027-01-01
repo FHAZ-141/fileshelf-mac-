@@ -6,6 +6,7 @@ struct ShelfContentView: View {
     let onStartDrag: (UUID, UUID?, NSEvent) -> Void
     let onQuickLook: ([ShelfItem]) -> Void
     let onPinImage: (URL) -> Void
+    let onAnnotateImage: (URL) -> Void
     let onDockToEdge: () -> Void
     let onUndock: () -> Void
     let onCaptureScreenshot: () -> Void
@@ -134,6 +135,26 @@ struct ShelfContentView: View {
                         Label("从剪贴板添加", systemImage: "doc.on.clipboard")
                     }
 
+                    if !store.recentHistory.isEmpty {
+                        Menu {
+                            ForEach(store.recentHistory) { historyItem in
+                                Button {
+                                    store.restoreFromHistory(id: historyItem.id)
+                                } label: {
+                                    Text(historyItem.displayName)
+                                }
+                            }
+                            Divider()
+                            Button(role: .destructive) {
+                                store.clearHistory()
+                            } label: {
+                                Label("清空历史记录", systemImage: "trash")
+                            }
+                        } label: {
+                            Label("最近移除 / 恢复 (\(store.recentHistory.count))", systemImage: "clock.arrow.circlepath")
+                        }
+                    }
+
                     if !store.isEmpty {
                         Divider()
                         Button(role: .destructive) {
@@ -242,7 +263,8 @@ struct ShelfContentView: View {
                         store: store,
                         onStartDrag: onStartDrag,
                         onQuickLook: onQuickLook,
-                        onPinImage: onPinImage
+                        onPinImage: onPinImage,
+                        onAnnotateImage: onAnnotateImage
                     )
                 }
             }
@@ -288,6 +310,14 @@ struct ShelfContentView: View {
             }
 
             Menu {
+                if let firstImgURL = imageItems.first?.fileURL {
+                    Button {
+                        onAnnotateImage(firstImgURL)
+                    } label: {
+                        Label("标注图片（红框 / 箭头 / 马赛克）", systemImage: "pencil.tip.crop.circle")
+                    }
+                    Divider()
+                }
                 Button("转为 JPEG（压缩体积）") {
                     FileActions.processImages(items: imageItems, action: .convertToJPEG, store: store)
                 }
@@ -296,6 +326,18 @@ struct ShelfContentView: View {
                 }
                 Button("尺寸缩小 50%") {
                     FileActions.processImages(items: imageItems, action: .resizeHalf, store: store)
+                }
+                Button("清除 EXIF 隐私信息") {
+                    FileActions.stripEXIF(items: imageItems, store: store)
+                }
+                if imageItems.count >= 2 {
+                    Divider()
+                    Button("多图合并为 PDF (\(imageItems.count) 张)") {
+                        FileActions.mergeImagesToPDF(items: imageItems, store: store)
+                    }
+                    Button("多图纵向拼成长图 (\(imageItems.count) 张)") {
+                        FileActions.stitchImagesVertically(items: imageItems, store: store)
+                    }
                 }
             } label: {
                 Image(systemName: "photo.on.rectangle.angled")
@@ -308,7 +350,7 @@ struct ShelfContentView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(!hasImages)
-            .help("图片转格式 / 缩放")
+            .help("图片标注 / 转格式 / 去 EXIF / 拼图合 PDF")
 
             Spacer(minLength: 4)
 
@@ -360,6 +402,7 @@ private struct ShelfGroupRow: View {
     let onStartDrag: (UUID, UUID?, NSEvent) -> Void
     let onQuickLook: ([ShelfItem]) -> Void
     let onPinImage: (URL) -> Void
+    let onAnnotateImage: (URL) -> Void
 
     @State private var isHovered = false
 
@@ -501,6 +544,12 @@ private struct ShelfGroupRow: View {
 
                     if let firstImgURL = imageItems.first?.fileURL {
                         Button {
+                            onAnnotateImage(firstImgURL)
+                        } label: {
+                            Label("标注图片…", systemImage: "pencil.tip.crop.circle")
+                        }
+
+                        Button {
                             onPinImage(firstImgURL)
                         } label: {
                             Label("钉在桌面悬浮贴图", systemImage: "pin.square")
@@ -517,6 +566,26 @@ private struct ShelfGroupRow: View {
                         Button("尺寸缩小 50%") {
                             FileActions.processImages(items: imageItems, action: .resizeHalf, store: store)
                         }
+                        Button("清除 EXIF 隐私") {
+                            FileActions.stripEXIF(items: imageItems, store: store)
+                        }
+                        if imageItems.count >= 2 {
+                            Divider()
+                            Button("合并为 PDF") {
+                                FileActions.mergeImagesToPDF(items: imageItems, store: store)
+                            }
+                            Button("纵向拼成长图") {
+                                FileActions.stitchImagesVertically(items: imageItems, store: store)
+                            }
+                        }
+                    }
+                }
+
+                if items.count == 1, let single = items.first {
+                    Button {
+                        FileActions.promptRename(item: single, store: store)
+                    } label: {
+                        Label("重命名…", systemImage: "pencil")
                     }
                 }
 

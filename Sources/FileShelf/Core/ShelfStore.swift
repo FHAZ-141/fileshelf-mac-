@@ -149,6 +149,7 @@ final class ShelfStore: ObservableObject {
     }
 
     @Published private(set) var groups: [ShelfGroup] = []
+    @Published private(set) var recentHistory: [ShelfItem] = []
     @Published var isDragTargeted: Bool = false
     @Published var removeAfterDragOut: Bool = true
     @Published var isPinned: Bool = false
@@ -157,6 +158,7 @@ final class ShelfStore: ObservableObject {
 
     private var thumbnailOrder: [UUID] = []
     private let maxThumbnailCount = 64
+    private let maxHistoryCount = 10
     private var pendingCleanupURLs: Set<URL> = []
 
     var onItemsCountChanged: ((Int) -> Void)?
@@ -471,20 +473,14 @@ final class ShelfStore: ObservableObject {
         remove(itemIDs: ids, deferFileDeletion: false)
     }
 
-    func remove(itemIDs: Set<UUID>, deferFileDeletion: Bool = false) {
+    func remove(itemIDs: Set<UUID>, deferFileDeletion: Bool = false, recordInHistory: Bool = true) {
         guard !itemIDs.isEmpty else { return }
 
+        var removedItems: [ShelfItem] = []
         for groupIndex in groups.indices {
             let removed = groups[groupIndex].items.filter { itemIDs.contains($0.id) }
+            removedItems.append(contentsOf: removed)
             for item in removed {
-                if case .cachedFile(let url, _) = item.kind {
-                    if deferFileDeletion {
-                        scheduleDeferredDeletion(of: url)
-                    } else {
-                        pendingCleanupURLs.remove(url)
-                        try? FileManager.default.removeItem(at: url)
-                    }
-                }
                 thumbnails.removeValue(forKey: item.id)
                 thumbnailOrder.removeAll { $0 == item.id }
             }
@@ -495,21 +491,101 @@ final class ShelfStore: ObservableObject {
         }
 
         groups.removeAll { $0.items.isEmpty }
+
+        for item in removedItems {
+            if recordInHistory && !item.isMissing {
+                appendToHistory(item)
+            } else if case .cachedFile(let url, _) = item.kind {
+                if deferFileDeletion {
+                    scheduleDeferredDeletion(of: url)
+                } else {
+                    pendingCleanupURLs.remove(url)
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+        }
+
         notifyStructureChanged()
     }
 
     func remove(itemID: UUID) {
-        remove(itemIDs: [itemID], deferFileDeletion: false)
+        remove(itemIDs: [itemID], deferFileDeletion: false, recordInHistory: true)
     }
 
-    func clearAll() {
+    func clearAll(recordInHistory: Bool = true) {
         let allIDs = Set(groups.flatMap { $0.items.map(\.id) })
-        remove(itemIDs: allIDs, deferFileDeletion: false)
-        for url in pendingCleanupURLs {
-            try? FileManager.default.removeItem(at: url)
+        remove(itemIDs: allIDs, deferFileDeletion: false, recordInHistory: recordInHistory)
+        if !recordInHistory {
+            clearHistory()
+            for url in pendingCleanupURLs {
+                try? FileManager.default.removeItem(at: url)
+            }
+            pendingCleanupURLs.removeAll()
+            Self.cleanupCacheDirectory()
         }
-        pendingCleanupURLs.removeAll()
-        Self.cleanupCacheDirectory()
+    }
+
+    func restoreFromHistory(id: UUID) {
+        guard let idx = recentHistory.firstIndex(where: { $0.id == id }) else { return }
+        var item = recentHistory.remove(at: idx)
+        if let url = item.fileURL {
+            item.isMissing = !FileManager.default.fileExists(atPath: url.path)
+        }
+        guard !allDedupKeys().contains(item.dedupKey) else { return }
+        insertNewGroup(items: [item])
+    }
+
+    func clearHistory() {
+        for item in recentHistory {
+            if case .cachedFile(let url, _) = item.kind {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        recentHistory.removeAll()
+    }
+
+    @discardableResult
+    func renameItem(id: UUID, newFileName: String) -> Bool {
+        for gIdx in groups.indices {
+            guard let iIdx = groups[gIdx].items.firstIndex(where: { $0.id == id }) else { continue }
+            let oldItem = groups[gIdx].items[iIdx]
+            guard let oldURL = oldItem.fileURL else { return false }
+
+            let newURL = oldURL.deletingLastPathComponent().appendingPathComponent(newFileName)
+            guard newURL != oldURL else { return true }
+
+            do {
+                try FileManager.default.moveItem(at: oldURL, to: newURL)
+                let newKind: ShelfItem.Kind
+                switch oldItem.kind {
+                case .localFile:
+                    newKind = .localFile(url: newURL.standardizedFileURL)
+                case .cachedFile:
+                    newKind = .cachedFile(url: newURL.standardizedFileURL, suggestedName: newFileName)
+                default:
+                    return false
+                }
+                let updated = ShelfItem(id: oldItem.id, kind: newKind, addedAt: oldItem.addedAt, isMissing: false)
+                groups[gIdx].items[iIdx] = updated
+                generateThumbnailIfNeeded(for: updated)
+                objectWillChange.send()
+                return true
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
+    private func appendToHistory(_ item: ShelfItem) {
+        recentHistory.removeAll { $0.dedupKey == item.dedupKey }
+        recentHistory.insert(item, at: 0)
+        while recentHistory.count > maxHistoryCount {
+            let evicted = recentHistory.removeLast()
+            if case .cachedFile(let url, _) = evicted.kind {
+                scheduleDeferredDeletion(of: url)
+            }
+        }
     }
 
     func itemsForDrag(groupID: UUID, itemID: UUID?) -> [ShelfItem] {
