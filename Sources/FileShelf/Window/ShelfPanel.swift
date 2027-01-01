@@ -10,7 +10,7 @@ enum ShelfDockEdge {
 @MainActor
 final class ShelfPanel: NSPanel {
     private static let compactSize = NSSize(width: 236, height: 210)
-    private static let expandedSize = NSSize(width: 376, height: 332)
+    private static let expandedSize = NSSize(width: 416, height: 344)
     private static let dockedSize = NSSize(width: 14, height: 108)
     private static let screenEdgeMargin: CGFloat = 12
     private static let autoDockSnapThreshold: CGFloat = 8

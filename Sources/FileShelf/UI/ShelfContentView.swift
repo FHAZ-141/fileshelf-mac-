@@ -273,7 +273,7 @@ struct ShelfContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Right-Side Dropover-Style Action Rail (Balanced & Clean)
+    // MARK: - Right-Side Dropover-Style Action Rail (Icon + Label, Touchscreen Friendly)
 
     private var rightActionRail: some View {
         let allItems = store.allItems
@@ -282,30 +282,29 @@ struct ShelfContentView: View {
         let hasImages = !imageItems.isEmpty
 
         return VStack(spacing: 5) {
-            railButton(icon: "eye", help: "快速预览 (空格)", enabled: hasFiles) {
+            railButton(icon: "eye", label: "预览", help: "快速预览 (空格)", enabled: hasFiles) {
                 onQuickLook(allItems)
             }
 
-            railButton(icon: "text.viewfinder", help: "OCR 识别图片文字（自动复制并入架）", enabled: hasImages) {
+            railButton(icon: "text.viewfinder", label: "OCR", help: "识别图片文字（自动复制并入架）", enabled: hasImages) {
                 FileActions.recognizeText(from: imageItems, store: store)
             }
 
-            railButton(icon: "pin.square", help: "将图片钉在桌面悬浮对照（滚轮缩放）", enabled: hasImages) {
+            railButton(icon: "pin.square", label: "贴图", help: "钉在桌面悬浮对照（滚轮缩放）", enabled: hasImages) {
                 if let url = imageItems.first?.fileURL {
                     onPinImage(url)
                 }
             }
 
             Divider()
-                .frame(width: 22)
-                .opacity(0.25)
+                .opacity(0.22)
                 .padding(.vertical, 1)
 
-            railButton(icon: "doc.zipper", help: "一键打包为 ZIP", enabled: hasFiles) {
+            railButton(icon: "doc.zipper", label: "打包", help: "一键打包为 ZIP", enabled: hasFiles) {
                 FileActions.createZipArchive(items: allItems, store: store)
             }
 
-            railButton(icon: "paperplane", help: "通过 AirDrop 分享", enabled: hasFiles) {
+            railButton(icon: "paperplane", label: "隔空", help: "通过 AirDrop 分享", enabled: hasFiles) {
                 FileActions.shareViaAirDrop(items: allItems)
             }
 
@@ -340,53 +339,75 @@ struct ShelfContentView: View {
                     }
                 }
             } label: {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(hasImages ? .primary : .tertiary)
-                    .frame(width: 28, height: 28)
-                    .background(Color.primary.opacity(hasImages ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 7))
+                HStack(spacing: 5) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .frame(width: 14)
+                    Text("图片")
+                        .font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .opacity(0.6)
+                }
+                .foregroundStyle(hasImages ? .primary : .tertiary)
+                .padding(.horizontal, 8)
+                .frame(height: 27)
+                .frame(maxWidth: .infinity)
+                .background(
+                    Color.primary.opacity(hasImages ? 0.08 : 0.03),
+                    in: RoundedRectangle(cornerRadius: 7)
+                )
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .fixedSize()
             .disabled(!hasImages)
             .help("图片标注 / 转格式 / 去 EXIF / 拼图合 PDF")
 
             Spacer(minLength: 4)
 
-            railButton(icon: "doc.on.clipboard", help: "复制全部到剪贴板", enabled: !allItems.isEmpty) {
+            railButton(icon: "doc.on.clipboard", label: "复制", help: "复制全部到剪贴板", enabled: !allItems.isEmpty) {
                 FileActions.copyToClipboard(items: allItems)
             }
 
-            railButton(icon: "trash", help: "清空全部", enabled: !allItems.isEmpty, isDestructive: true) {
+            railButton(icon: "trash", label: "清空", help: "清空全部", enabled: !allItems.isEmpty, isDestructive: true) {
                 store.clearAll()
             }
         }
         .padding(.vertical, 10)
-        .padding(.horizontal, 6)
-        .frame(width: 42)
+        .padding(.horizontal, 7)
+        .frame(width: 84)
     }
 
     private func railButton(
         icon: String,
+        label: String,
         help: String,
         enabled: Bool,
         isDestructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(
-                    !enabled
-                        ? Color.secondary.opacity(0.32)
-                        : (isDestructive ? Color.red.opacity(0.85) : Color.primary)
-                )
-                .frame(width: 28, height: 28)
-                .background(
-                    Color.primary.opacity(enabled ? 0.08 : 0.03),
-                    in: RoundedRectangle(cornerRadius: 7)
-                )
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .frame(width: 14)
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(
+                !enabled
+                    ? Color.secondary.opacity(0.32)
+                    : (isDestructive ? Color.red.opacity(0.88) : Color.primary)
+            )
+            .padding(.horizontal, 8)
+            .frame(height: 27)
+            .frame(maxWidth: .infinity)
+            .background(
+                Color.primary.opacity(enabled ? 0.08 : 0.03),
+                in: RoundedRectangle(cornerRadius: 7)
+            )
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
