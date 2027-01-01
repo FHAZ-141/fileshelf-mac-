@@ -75,6 +75,8 @@ if [[ "$DO_INSTALL" == true ]]; then
     sleep 0.4
     rm -rf "/Applications/$APP_NAME.app"
     cp -R "$APP_BUNDLE" "/Applications/$APP_NAME.app"
+    # Remove duplicate build copy so macOS LaunchServices & TCC only see /Applications/FileShelf.app.
+    rm -rf "$APP_BUNDLE"
     open "/Applications/$APP_NAME.app"
     echo "==> Launched /Applications/$APP_NAME.app"
 fi

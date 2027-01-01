@@ -51,7 +51,7 @@ struct SettingsView: View {
                         Toggle("拖出成功后自动移除卡片", isOn: $settings.removeAfterDragOut)
                             .font(.system(size: 12.5))
 
-                        Toggle("拖空最后一项后自动隐藏架子", isOn: $settings.autoHideWhenEmpty)
+                        Toggle("文件处理完变空后自动隐藏架子", isOn: $settings.autoHideWhenEmpty)
                             .font(.system(size: 12.5))
 
                         Toggle("使用纯色半透明材质（毛玻璃兜底）", isOn: $settings.useSolidFallbackMaterial)

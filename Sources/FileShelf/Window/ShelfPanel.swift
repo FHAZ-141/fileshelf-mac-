@@ -24,6 +24,7 @@ final class ShelfPanel: NSPanel {
     private var isPointerInside = false
     private var pendingHideWorkItem: DispatchWorkItem?
     private var openedByDragGesture = false
+    private var hadItemsSinceShown = false
     private var dockedEdge: ShelfDockEdge?
 
     var autoHideWhenEmpty: Bool = true {
@@ -83,7 +84,7 @@ final class ShelfPanel: NSPanel {
         dragView.onDragOutCompleted = { [weak self] succeeded in
             guard let self else { return }
             if succeeded && self.store.isEmpty && self.autoHideWhenEmpty && !self.store.isPinned && self.dockedEdge == nil {
-                self.scheduleHide(after: 0.4)
+                self.scheduleHide(after: 0.35)
             }
         }
 
@@ -173,7 +174,18 @@ final class ShelfPanel: NSPanel {
         }
     }
 
-    // MARK: - Show / Hide / Dock
+    func handleItemsCountChanged(_ count: Int) {
+        if count > 0 {
+            if isVisible {
+                hadItemsSinceShown = true
+            }
+            cancelPendingHide()
+        } else if isVisible && hadItemsSinceShown && autoHideWhenEmpty && !store.isPinned && dockedEdge == nil {
+            // Transitioned from non-empty -> empty (dragged out, deleted, or cleared):
+            // user finished handling the items, so auto-hide cleanly.
+            scheduleHide(after: 0.35)
+        }
+    }
 
     func toggleNearCursor() {
         if isVisible && dockedEdge == nil {
@@ -196,6 +208,7 @@ final class ShelfPanel: NSPanel {
         store.isDockedToEdge = false
         containerView.isDockedMode = false
         openedByDragGesture = false
+        hadItemsSinceShown = !store.isEmpty
         cancelPendingHide()
         store.refreshAvailability()
         updateLayoutSize(animated: false)
@@ -225,6 +238,7 @@ final class ShelfPanel: NSPanel {
         store.isDockedToEdge = false
         containerView.isDockedMode = false
         openedByDragGesture = triggeredByDrag
+        hadItemsSinceShown = !store.isEmpty
         cancelPendingHide()
         store.refreshAvailability()
         updateLayoutSize(animated: false)
@@ -329,6 +343,7 @@ final class ShelfPanel: NSPanel {
         store.isDockedToEdge = false
         containerView.isDockedMode = false
         openedByDragGesture = false
+        hadItemsSinceShown = false
         cancelPendingHide()
         orderOut(nil)
     }

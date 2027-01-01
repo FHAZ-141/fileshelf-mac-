@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.onItemsCountChanged = { [weak self] count in
             self?.updateStatusBadge(count: count)
+            self?.shelfPanel?.handleItemsCountChanged(count)
         }
 
         setupStatusBar()
