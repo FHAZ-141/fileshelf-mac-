@@ -19,15 +19,22 @@ final class ShelfPanel: NSPanel {
 
     let store: ShelfStore
     private let quickLookController = ShelfQuickLookController()
-    private let containerView: LiquidGlassBackdropView
     private let dragView: ShelfDragView
     private var hostingView: NSHostingView<ShelfContentView>?
+    private var trackingView: ShelfTrackingHostView
+    #if compiler(>=6.2)
+    private var directGlassViewStorage: AnyObject?
+    #endif
+    private var legacyEffectView: NSVisualEffectView?
+    private var solidFallbackView: NSView?
     private var isPointerInside = false
     private var pendingHideWorkItem: DispatchWorkItem?
     private var isHidingAfterEmptied = false
     private var openedByDragGesture = false
     private var hadItemsSinceShown = false
     private var dockedEdge: ShelfDockEdge?
+
+    var onGlobalEscapeNeededChanged: ((Bool) -> Void)?
 
     var autoHideWhenEmpty: Bool = true {
         didSet {
@@ -39,7 +46,8 @@ final class ShelfPanel: NSPanel {
 
     var materialStyle: ShelfMaterialStyle = .clearGlass {
         didSet {
-            containerView.setMaterialStyle(materialStyle)
+            guard materialStyle != oldValue else { return }
+            applyContentSurface(cornerRadius: dockedEdge == nil ? Self.expandedCornerRadius : Self.dockedCornerRadius)
         }
     }
 
@@ -54,12 +62,8 @@ final class ShelfPanel: NSPanel {
     ) {
         self.store = store
         let initialRect = NSRect(origin: .zero, size: Self.compactSize)
-        self.containerView = LiquidGlassBackdropView(
-            frame: initialRect,
-            cornerRadius: Self.expandedCornerRadius,
-            style: .clearGlass
-        )
         self.dragView = ShelfDragView(frame: initialRect, store: store)
+        self.trackingView = ShelfTrackingHostView(frame: initialRect)
 
         super.init(
             contentRect: initialRect,
@@ -80,10 +84,11 @@ final class ShelfPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         animationBehavior = .utilityWindow
 
-        containerView.onHoverChanged = { [weak self] inside in
+        trackingView.autoresizingMask = [.width, .height]
+        trackingView.onHoverChanged = { [weak self] inside in
             self?.handleHoverChanged(inside)
         }
-        containerView.onDockedTap = { [weak self] in
+        trackingView.onDockedTap = { [weak self] in
             self?.undock(animated: true)
         }
 
@@ -140,8 +145,103 @@ final class ShelfPanel: NSPanel {
         ])
         self.hostingView = hosting
 
-        containerView.setHostedView(dragView)
-        contentView = containerView
+        trackingView.addSubview(dragView)
+        applyContentSurface(cornerRadius: Self.expandedCornerRadius)
+    }
+
+    private func applyContentSurface(cornerRadius: CGFloat) {
+        let boundsRect = NSRect(origin: .zero, size: frame.size)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), materialStyle != .solidDark {
+            let glass: NSGlassEffectView
+            if let existing = directGlassViewStorage as? NSGlassEffectView {
+                glass = existing
+            } else {
+                glass = NSGlassEffectView(frame: boundsRect)
+                glass.tintColor = nil
+                if #available(macOS 27.0, *) {
+                    glass.effectIsInteractive = true
+                }
+                directGlassViewStorage = glass
+            }
+            glass.frame = boundsRect
+            glass.cornerRadius = cornerRadius
+            glass.style = (materialStyle == .regularGlass) ? .regular : .clear
+
+            if glass.contentView !== trackingView || trackingView.superview == nil {
+                glass.contentView = nil
+                trackingView.removeFromSuperview()
+                trackingView.frame = boundsRect
+                glass.contentView = trackingView
+            }
+            if contentView !== glass {
+                contentView = glass
+            }
+            return
+        } else if #available(macOS 26.0, *), let glass = directGlassViewStorage as? NSGlassEffectView {
+            glass.contentView = nil
+        }
+        #endif
+
+        if materialStyle == .solidDark {
+            let solid = solidFallbackView ?? {
+                let v = NSView(frame: boundsRect)
+                v.wantsLayer = true
+                v.layer?.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 0.92).cgColor
+                v.layer?.masksToBounds = true
+                v.layer?.borderWidth = 0.75
+                v.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+                self.solidFallbackView = v
+                return v
+            }()
+            solid.frame = boundsRect
+            solid.layer?.cornerRadius = cornerRadius
+            if trackingView.superview !== solid {
+                trackingView.removeFromSuperview()
+                trackingView.frame = boundsRect
+                solid.addSubview(trackingView)
+            }
+            if contentView !== solid {
+                contentView = solid
+            }
+        } else {
+            let fx = legacyEffectView ?? {
+                let v = NSVisualEffectView(frame: boundsRect)
+                v.material = .hudWindow
+                v.blendingMode = .behindWindow
+                v.state = .active
+                v.wantsLayer = true
+                v.layer?.masksToBounds = true
+                self.legacyEffectView = v
+                return v
+            }()
+            fx.frame = boundsRect
+            fx.layer?.cornerRadius = cornerRadius
+            if trackingView.superview !== fx {
+                trackingView.removeFromSuperview()
+                trackingView.frame = boundsRect
+                fx.addSubview(trackingView)
+            }
+            if contentView !== fx {
+                contentView = fx
+            }
+        }
+    }
+
+    private func updateSurfaceCornerRadius(_ radius: CGFloat) {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let glass = directGlassViewStorage as? NSGlassEffectView {
+            glass.cornerRadius = radius
+        }
+        #endif
+        legacyEffectView?.layer?.cornerRadius = radius
+        solidFallbackView?.layer?.cornerRadius = radius
+    }
+
+    private func syncGlobalEscapeState() {
+        let shouldCaptureEsc = isVisible && dockedEdge == nil && (store.isEmpty || isPointerInside)
+        onGlobalEscapeNeededChanged?(shouldCaptureEsc)
     }
 
     override var canBecomeKey: Bool { true }
@@ -151,7 +251,19 @@ final class ShelfPanel: NSPanel {
         hideShelf()
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 53 { // Escape
+            hideShelf()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Escape
+            hideShelf()
+            return
+        }
         if event.keyCode == 49 && !store.isEmpty { // Spacebar -> Quick Look
             quickLookController.preview(items: store.allItems, from: self)
             return
@@ -189,10 +301,9 @@ final class ShelfPanel: NSPanel {
             }
             cancelPendingHide()
         } else if isVisible && hadItemsSinceShown && autoHideWhenEmpty && !store.isPinned && dockedEdge == nil {
-            // Transitioned from non-empty -> empty (dragged out, deleted via x, or cleared):
-            // Hide cleanly without shrinking first (prevents spurious mouseEntered cancellation).
             scheduleHide(after: 0.25, becauseEmptied: true)
         }
+        syncGlobalEscapeState()
     }
 
     // MARK: - Show / Hide / Dock
@@ -216,8 +327,8 @@ final class ShelfPanel: NSPanel {
     func showBelowStatusItem(anchorRect: NSRect) {
         dockedEdge = nil
         store.isDockedToEdge = false
-        containerView.isDockedMode = false
-        containerView.setCornerRadius(Self.expandedCornerRadius)
+        trackingView.isDockedMode = false
+        updateSurfaceCornerRadius(Self.expandedCornerRadius)
         openedByDragGesture = false
         hadItemsSinceShown = !store.isEmpty
         cancelPendingHide()
@@ -242,13 +353,14 @@ final class ShelfPanel: NSPanel {
         setFrameOrigin(origin)
         alphaValue = 1.0
         orderFrontRegardless()
+        syncGlobalEscapeState()
     }
 
     func showNearCursor(triggeredByDrag: Bool = false) {
         dockedEdge = nil
         store.isDockedToEdge = false
-        containerView.isDockedMode = false
-        containerView.setCornerRadius(Self.expandedCornerRadius)
+        trackingView.isDockedMode = false
+        updateSurfaceCornerRadius(Self.expandedCornerRadius)
         openedByDragGesture = triggeredByDrag
         hadItemsSinceShown = !store.isEmpty
         cancelPendingHide()
@@ -273,6 +385,7 @@ final class ShelfPanel: NSPanel {
         setFrameOrigin(origin)
         alphaValue = 1.0
         orderFrontRegardless()
+        syncGlobalEscapeState()
     }
 
     func dockToNearestEdge(animated: Bool) {
@@ -286,8 +399,9 @@ final class ShelfPanel: NSPanel {
         cancelPendingHide()
         dockedEdge = edge
         store.isDockedToEdge = true
-        containerView.isDockedMode = true
-        containerView.setCornerRadius(Self.dockedCornerRadius)
+        trackingView.isDockedMode = true
+        updateSurfaceCornerRadius(Self.dockedCornerRadius)
+        syncGlobalEscapeState()
 
         let sf = targetScreen.frame
         let vf = targetScreen.visibleFrame
@@ -314,8 +428,8 @@ final class ShelfPanel: NSPanel {
         guard let edge = dockedEdge else { return }
         dockedEdge = nil
         store.isDockedToEdge = false
-        containerView.isDockedMode = false
-        containerView.setCornerRadius(Self.expandedCornerRadius)
+        trackingView.isDockedMode = false
+        updateSurfaceCornerRadius(Self.expandedCornerRadius)
         store.refreshAvailability()
 
         let activeScreen = screen ?? NSScreen.main ?? NSScreen.screens.first
@@ -345,6 +459,7 @@ final class ShelfPanel: NSPanel {
             setFrame(targetFrame, display: true)
         }
         orderFrontRegardless()
+        syncGlobalEscapeState()
     }
 
     func handleTriggeredDragEnded() {
@@ -355,12 +470,13 @@ final class ShelfPanel: NSPanel {
     func hideShelf() {
         dockedEdge = nil
         store.isDockedToEdge = false
-        containerView.isDockedMode = false
-        containerView.setCornerRadius(Self.expandedCornerRadius)
+        trackingView.isDockedMode = false
+        updateSurfaceCornerRadius(Self.expandedCornerRadius)
         openedByDragGesture = false
         hadItemsSinceShown = false
         cancelPendingHide()
         orderOut(nil)
+        syncGlobalEscapeState()
     }
 
     private func checkAutoDockAfterMove() {
@@ -424,11 +540,11 @@ final class ShelfPanel: NSPanel {
                 return
             }
             store.refreshAvailability()
-            // Only cancel drag-abandon hide on hover; never cancel an explicit emptied-shelf hide.
             if !isHidingAfterEmptied {
                 cancelPendingHide()
             }
         }
+        syncGlobalEscapeState()
     }
 
     private func scheduleHide(after delay: TimeInterval, becauseEmptied: Bool) {
@@ -452,8 +568,46 @@ final class ShelfPanel: NSPanel {
     }
 }
 
-/// Native macOS 26/27 Liquid Glass container (`NSGlassEffectView`) with graceful fallback
-/// to `NSVisualEffectView` on macOS 14–15 and optional solid dark mode.
+@MainActor
+private final class ShelfTrackingHostView: NSView {
+    private var trackingAreaRef: NSTrackingArea?
+    var isDockedMode: Bool = false
+    var onHoverChanged: ((Bool) -> Void)?
+    var onDockedTap: (() -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef {
+            removeTrackingArea(trackingAreaRef)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChanged?(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isDockedMode {
+            onDockedTap?()
+            return
+        }
+        super.mouseDown(with: event)
+    }
+}
+
+/// Native macOS 26/27 Liquid Glass container (`NSGlassEffectView`) used by auxiliary HUD panels.
 @MainActor
 final class LiquidGlassBackdropView: NSView {
     private var cornerRadius: CGFloat

@@ -58,6 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.shelfPanel = panel
 
+        panel.onGlobalEscapeNeededChanged = { [weak self] needed in
+            guard let self else { return }
+            self.hotKeyManager.setTemporaryEscapeEnabled(needed) { [weak self] in
+                self?.shelfPanel?.hideShelf()
+            }
+        }
+
         floatingImageManager.onOCRRequested = { [weak self] url in
             guard let self else { return }
             FileActions.recognizeText(fromURLs: [url], store: self.store)

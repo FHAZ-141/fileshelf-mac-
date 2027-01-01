@@ -131,10 +131,13 @@ enum HotKeyRegistrationResult: Sendable {
 @MainActor
 final class HotKeyManager {
     private static let signature: OSType = 0x4653_4C46 // 'FSLF'
+    private static let escapeHotKeyID: UInt32 = 99
 
     private var eventHandlerRef: EventHandlerRef?
     private var registeredRefs: [HotKeyAction: EventHotKeyRef] = [:]
+    private var escapeHotKeyRef: EventHotKeyRef?
     private var onTrigger: (@MainActor (HotKeyAction) -> Void)?
+    private var onEscapeTrigger: (@MainActor () -> Void)?
 
     private nonisolated(unsafe) static weak var sharedInstance: HotKeyManager?
 
@@ -170,8 +173,18 @@ final class HotKeyManager {
                 )
 
                 guard status == noErr,
-                      incomingID.signature == HotKeyManager.signature,
-                      let action = HotKeyAction(rawValue: incomingID.id) else {
+                      incomingID.signature == HotKeyManager.signature else {
+                    return OSStatus(eventNotHandledErr)
+                }
+
+                if incomingID.id == HotKeyManager.escapeHotKeyID {
+                    DispatchQueue.main.async {
+                        HotKeyManager.sharedInstance?.handleEscapeTriggered()
+                    }
+                    return noErr
+                }
+
+                guard let action = HotKeyAction(rawValue: incomingID.id) else {
                     return OSStatus(eventNotHandledErr)
                 }
 
@@ -216,7 +229,35 @@ final class HotKeyManager {
         return results
     }
 
+    func setTemporaryEscapeEnabled(_ enabled: Bool, handler: (@MainActor () -> Void)? = nil) {
+        if enabled {
+            if let handler {
+                onEscapeTrigger = handler
+            }
+            guard escapeHotKeyRef == nil else { return }
+            let hotKeyID = EventHotKeyID(signature: HotKeyManager.signature, id: HotKeyManager.escapeHotKeyID)
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(kVK_Escape),
+                0,
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            if status == noErr {
+                escapeHotKeyRef = ref
+            }
+        } else {
+            if let ref = escapeHotKeyRef {
+                UnregisterEventHotKey(ref)
+                escapeHotKeyRef = nil
+            }
+        }
+    }
+
     func unregisterAll() {
+        setTemporaryEscapeEnabled(false)
         for (_, ref) in registeredRefs {
             UnregisterEventHotKey(ref)
         }
@@ -227,9 +268,14 @@ final class HotKeyManager {
             self.eventHandlerRef = nil
         }
         onTrigger = nil
+        onEscapeTrigger = nil
     }
 
     private func handleTriggered(_ action: HotKeyAction) {
         onTrigger?(action)
+    }
+
+    private func handleEscapeTriggered() {
+        onEscapeTrigger?()
     }
 }
