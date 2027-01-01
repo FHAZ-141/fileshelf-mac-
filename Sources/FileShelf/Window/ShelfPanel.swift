@@ -37,7 +37,7 @@ final class ShelfPanel: NSPanel {
         }
     }
 
-    var materialStyle: ShelfMaterialStyle = .regularGlass {
+    var materialStyle: ShelfMaterialStyle = .clearGlass {
         didSet {
             containerView.setMaterialStyle(materialStyle)
         }
@@ -57,7 +57,7 @@ final class ShelfPanel: NSPanel {
         self.containerView = LiquidGlassBackdropView(
             frame: initialRect,
             cornerRadius: Self.expandedCornerRadius,
-            style: .regularGlass
+            style: .clearGlass
         )
         self.dragView = ShelfDragView(frame: initialRect, store: store)
 
@@ -503,7 +503,8 @@ final class LiquidGlassBackdropView: NSView {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: frame)
             glass.cornerRadius = cornerRadius
-            glass.style = .regular
+            glass.tintColor = nil
+            glass.style = (style == .regularGlass) ? .regular : .clear
             glass.autoresizingMask = [.width, .height]
             if #available(macOS 27.0, *) {
                 glass.effectIsInteractive = true
@@ -582,25 +583,32 @@ final class LiquidGlassBackdropView: NSView {
 
     private func attachHostedViewToActiveSurface() {
         guard let hostedView else { return }
-        hostedView.removeFromSuperview()
-        hostedView.frame = bounds
-        hostedView.autoresizingMask = [.width, .height]
 
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *),
-           let glass = glassViewStorage as? NSGlassEffectView,
-           materialStyle != .solidDark {
-            glass.contentView = hostedView
-            return
-        } else if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
-            glass.contentView = nil
+        if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
+            if materialStyle != .solidDark {
+                // Avoid calling removeFromSuperview() if already mounted as glass.contentView,
+                // because NSGlassEffectView.setContentView short-circuits on pointer equality.
+                if glass.contentView !== hostedView || hostedView.superview == nil {
+                    glass.contentView = nil
+                    hostedView.removeFromSuperview()
+                    hostedView.frame = bounds
+                    hostedView.autoresizingMask = [.width, .height]
+                    glass.contentView = hostedView
+                }
+                return
+            } else {
+                glass.contentView = nil
+            }
         }
         #endif
 
-        if materialStyle == .solidDark {
-            solidFallbackView.addSubview(hostedView)
-        } else {
-            legacyEffectView.addSubview(hostedView)
+        let targetContainer: NSView = (materialStyle == .solidDark) ? solidFallbackView : legacyEffectView
+        if hostedView.superview !== targetContainer {
+            hostedView.removeFromSuperview()
+            hostedView.frame = bounds
+            hostedView.autoresizingMask = [.width, .height]
+            targetContainer.addSubview(hostedView)
         }
     }
 

@@ -270,7 +270,7 @@ struct ShelfContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Left File List Floating Island
+    // MARK: - Left File List (Crystal-Clear Over Native Liquid Glass)
 
     private var groupListIsland: some View {
         ScrollView {
@@ -286,13 +286,9 @@ struct ShelfContentView: View {
                     )
                 }
             }
-            .padding(6)
+            .padding(4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
     }
 
     // MARK: - Right Action Floating Island (Concentric Pills)
@@ -395,12 +391,8 @@ struct ShelfContentView: View {
                 store.clearAll()
             }
         }
-        .padding(7)
-        .frame(width: 92)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
+        .padding(4)
+        .frame(width: 88)
     }
 
     private func railButton(
