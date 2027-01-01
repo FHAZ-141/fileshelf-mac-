@@ -1,0 +1,374 @@
+import AppKit
+import QuickLookUI
+import SwiftUI
+
+@MainActor
+final class ShelfPanel: NSPanel {
+    private static let compactSize = NSSize(width: 232, height: 210)
+    private static let expandedSize = NSSize(width: 368, height: 320)
+    private static let screenEdgeMargin: CGFloat = 12
+    private static let cornerRadius: CGFloat = 18
+
+    let store: ShelfStore
+    private let quickLookController = ShelfQuickLookController()
+    private let containerView: ShelfBackdropView
+    private let dragView: ShelfDragView
+    private var hostingView: NSHostingView<ShelfContentView>?
+    private var isPointerInside = false
+
+    var autoHideWhenEmpty: Bool = true {
+        didSet {
+            if !autoHideWhenEmpty {
+                cancelPendingHide()
+            }
+        }
+    }
+
+    var useSolidFallbackMaterial: Bool = false {
+        didSet {
+            containerView.setFallbackMode(useSolidFallbackMaterial)
+        }
+    }
+
+    private var pendingHideWorkItem: DispatchWorkItem?
+    private var openedByDragGesture = false
+
+    init(
+        store: ShelfStore,
+        onCaptureScreenshot: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void,
+        onQuit: @escaping () -> Void
+    ) {
+        self.store = store
+        let initialRect = NSRect(origin: .zero, size: Self.compactSize)
+        self.containerView = ShelfBackdropView(frame: initialRect, cornerRadius: Self.cornerRadius)
+        self.dragView = ShelfDragView(frame: initialRect, store: store)
+
+        super.init(
+            contentRect: initialRect,
+            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+
+        isFloatingPanel = true
+        level = .floating
+        hidesOnDeactivate = false
+        // Strictly do NOT combine .canJoinAllSpaces with .moveToActiveSpace.
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = true
+        becomesKeyOnlyIfNeeded = true
+        animationBehavior = .utilityWindow
+
+        containerView.onHoverChanged = { [weak self] inside in
+            self?.handleHoverChanged(inside)
+        }
+
+        dragView.translatesAutoresizingMaskIntoConstraints = false
+        dragView.onDragOutCompleted = { [weak self] succeeded in
+            guard let self else { return }
+            if succeeded && self.store.isEmpty && self.autoHideWhenEmpty && !self.store.isPinned {
+                // Task complete: last item dragged out -> smoothly dismiss.
+                self.scheduleHide(after: 0.4)
+            }
+        }
+
+        store.onLayoutSizeNeedsUpdate = { [weak self] in
+            self?.updateLayoutSize(animated: true)
+        }
+
+        let rootView = ShelfContentView(
+            store: store,
+            onStartDrag: { [weak self] groupID, itemID, event in
+                self?.dragView.startDragging(groupID: groupID, itemID: itemID, with: event)
+            },
+            onQuickLook: { [weak self] items in
+                guard let self else { return }
+                self.quickLookController.preview(items: items, from: self)
+            },
+            onCaptureScreenshot: onCaptureScreenshot,
+            onImportClipboard: { [weak self] in
+                self?.store.importFromPasteboard(.general)
+            },
+            onOpenSettings: onOpenSettings,
+            onClose: { [weak self] in
+                self?.hideShelf()
+            },
+            onQuit: onQuit
+        )
+
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        dragView.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: dragView.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: dragView.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: dragView.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: dragView.bottomAnchor)
+        ])
+        self.hostingView = hosting
+
+        containerView.setHostedView(dragView)
+        contentView = containerView
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        hideShelf()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 && !store.isEmpty { // Spacebar -> Quick Look
+            quickLookController.preview(items: store.allItems, from: self)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        true
+    }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = quickLookController
+            panel.delegate = quickLookController
+        }
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
+    }
+
+    func toggleNearCursor() {
+        if isVisible {
+            hideShelf()
+        } else {
+            showNearCursor()
+        }
+    }
+
+    func toggleBelowStatusItem(anchorRect: NSRect) {
+        if isVisible {
+            hideShelf()
+        } else {
+            showBelowStatusItem(anchorRect: anchorRect)
+        }
+    }
+
+    func showBelowStatusItem(anchorRect: NSRect) {
+        openedByDragGesture = false
+        cancelPendingHide()
+        store.refreshAvailability()
+        updateLayoutSize(animated: false)
+
+        let anchorCenter = NSPoint(x: anchorRect.midX, y: anchorRect.midY)
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(anchorCenter) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+
+        let panelSize = frame.size
+        var origin = NSPoint(
+            x: anchorRect.midX - panelSize.width / 2,
+            y: anchorRect.minY - panelSize.height - 8
+        )
+
+        if let visibleFrame = targetScreen?.visibleFrame {
+            origin = clamp(origin: origin, size: panelSize, inside: visibleFrame, topMargin: 8)
+        }
+
+        setFrameOrigin(origin)
+        alphaValue = 1.0
+        orderFrontRegardless()
+    }
+
+    func showNearCursor(triggeredByDrag: Bool = false) {
+        openedByDragGesture = triggeredByDrag
+        cancelPendingHide()
+        store.refreshAvailability()
+        updateLayoutSize(animated: false)
+
+        let mouseLocation = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+
+        let panelSize = frame.size
+        var origin = NSPoint(
+            x: mouseLocation.x - panelSize.width / 2,
+            y: mouseLocation.y - panelSize.height / 2
+        )
+
+        if let visibleFrame = targetScreen?.visibleFrame {
+            origin = clamp(origin: origin, size: panelSize, inside: visibleFrame, topMargin: Self.screenEdgeMargin)
+        }
+
+        setFrameOrigin(origin)
+        alphaValue = 1.0
+        orderFrontRegardless()
+    }
+
+    /// Called when a shake/edge-triggered OS drag ends (`leftMouseUp`).
+    /// If the user abandoned the drag without dropping anything onto the shelf, auto-hide cleanly.
+    func handleTriggeredDragEnded() {
+        guard isVisible, openedByDragGesture, !store.isPinned else { return }
+        scheduleHide(after: 0.8)
+    }
+
+    func hideShelf() {
+        openedByDragGesture = false
+        cancelPendingHide()
+        orderOut(nil)
+    }
+
+    private func updateLayoutSize(animated: Bool) {
+        let targetSize = store.prefersCompactLayout ? Self.compactSize : Self.expandedSize
+        guard abs(frame.width - targetSize.width) > 1 || abs(frame.height - targetSize.height) > 1 else {
+            return
+        }
+
+        // Keep top-right corner anchored so the `•••` and `×` buttons stay under the pointer/finger.
+        let newOriginX = frame.maxX - targetSize.width
+        let newOriginY = frame.maxY - targetSize.height
+        var newOrigin = NSPoint(x: newOriginX, y: newOriginY)
+
+        if let visibleFrame = (screen ?? NSScreen.main)?.visibleFrame {
+            newOrigin = clamp(origin: newOrigin, size: targetSize, inside: visibleFrame, topMargin: 8)
+        }
+
+        let targetFrame = NSRect(origin: newOrigin, size: targetSize)
+        if animated && isVisible {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                animator().setFrame(targetFrame, display: true)
+            }
+        } else {
+            setFrame(targetFrame, display: true)
+        }
+    }
+
+    private func clamp(origin: NSPoint, size: NSSize, inside visibleFrame: NSRect, topMargin: CGFloat) -> NSPoint {
+        var result = origin
+        let minX = visibleFrame.minX + Self.screenEdgeMargin
+        let maxX = visibleFrame.maxX - size.width - Self.screenEdgeMargin
+        let minY = visibleFrame.minY + Self.screenEdgeMargin
+        let maxY = visibleFrame.maxY - size.height - topMargin
+
+        if maxX >= minX {
+            result.x = min(max(result.x, minX), maxX)
+        }
+        if maxY >= minY {
+            result.y = min(max(result.y, minY), maxY)
+        }
+        return result
+    }
+
+    private func handleHoverChanged(_ inside: Bool) {
+        isPointerInside = inside
+        if inside {
+            store.refreshAvailability()
+            cancelPendingHide()
+        }
+    }
+
+    private func scheduleHide(after delay: TimeInterval) {
+        cancelPendingHide()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, self.isVisible, self.store.isEmpty, !self.store.isPinned else { return }
+            self.hideShelf()
+        }
+        pendingHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+    }
+
+    private func cancelPendingHide() {
+        pendingHideWorkItem?.cancel()
+        pendingHideWorkItem = nil
+    }
+}
+
+@MainActor
+private final class ShelfBackdropView: NSView {
+    private let effectView: NSVisualEffectView
+    private let fallbackView: NSView
+    private var trackingAreaRef: NSTrackingArea?
+
+    var onHoverChanged: ((Bool) -> Void)?
+
+    init(frame: NSRect, cornerRadius: CGFloat) {
+        self.effectView = NSVisualEffectView(frame: frame)
+        self.fallbackView = NSView(frame: frame)
+        super.init(frame: frame)
+
+        wantsLayer = true
+        layer?.cornerRadius = cornerRadius
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+
+        effectView.material = .hudWindow
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.autoresizingMask = [.width, .height]
+
+        fallbackView.wantsLayer = true
+        fallbackView.layer?.backgroundColor = NSColor(calibratedWhite: 0.12, alpha: 0.90).cgColor
+        fallbackView.autoresizingMask = [.width, .height]
+        fallbackView.isHidden = true
+
+        addSubview(effectView)
+        addSubview(fallbackView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setHostedView(_ view: NSView) {
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.topAnchor.constraint(equalTo: topAnchor),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    func setFallbackMode(_ useFallback: Bool) {
+        effectView.isHidden = useFallback
+        fallbackView.isHidden = !useFallback
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef {
+            removeTrackingArea(trackingAreaRef)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChanged?(false)
+    }
+}

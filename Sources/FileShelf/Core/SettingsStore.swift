@@ -1,0 +1,244 @@
+import Foundation
+
+enum ShakeSensitivityPreset: String, CaseIterable, Identifiable {
+    case high
+    case medium
+    case low
+    case custom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .high: return "高（灵敏）"
+        case .medium: return "中（默认）"
+        case .low: return "低（防误触）"
+        case .custom: return "自定义"
+        }
+    }
+}
+
+enum ScreenshotMode: String, CaseIterable, Identifiable, Sendable {
+    case area
+    case window
+    case fullscreen
+    case delayed3s
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .area: return "区域"
+        case .window: return "窗口"
+        case .fullscreen: return "全屏"
+        case .delayed3s: return "延时3秒"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .area: return "viewfinder"
+        case .window: return "macwindow"
+        case .fullscreen: return "display"
+        case .delayed3s: return "timer"
+        }
+    }
+
+    var shortcutDigit: String {
+        switch self {
+        case .area: return "1"
+        case .window: return "2"
+        case .fullscreen: return "3"
+        case .delayed3s: return "4"
+        }
+    }
+
+    func screencaptureArguments(outputPath: String) -> [String] {
+        switch self {
+        case .area:
+            return ["-i", "-t", "png", outputPath]
+        case .window:
+            return ["-i", "-W", "-t", "png", outputPath]
+        case .fullscreen:
+            return ["-t", "png", outputPath]
+        case .delayed3s:
+            return ["-T", "3", "-t", "png", outputPath]
+        }
+    }
+}
+
+@MainActor
+final class SettingsStore: ObservableObject {
+    private enum Keys {
+        static let shakeEnabled = "fileshelf.shakeEnabled"
+        static let shakeMinSegmentPt = "fileshelf.shakeMinSegmentPt"
+        static let shakeWindowMs = "fileshelf.shakeWindowMs"
+        static let shakeRequiredReversals = "fileshelf.shakeRequiredReversals"
+        static let edgeTriggerEnabled = "fileshelf.edgeTriggerEnabled"
+        static let edgeDwellMs = "fileshelf.edgeDwellMs"
+        static let edgeThresholdPt = "fileshelf.edgeThresholdPt"
+        static let removeAfterDragOut = "fileshelf.removeAfterDragOut"
+        static let autoHideWhenEmpty = "fileshelf.autoHideWhenEmpty"
+        static let autoHideDelaySeconds = "fileshelf.autoHideDelaySeconds"
+        static let useSolidFallbackMaterial = "fileshelf.useSolidFallbackMaterial"
+        static let lastScreenshotMode = "fileshelf.lastScreenshotMode"
+        static let copyScreenshotToClipboard = "fileshelf.copyScreenshotToClipboard"
+        static let toggleShelfHotKey = "fileshelf.hotKey.toggleShelf"
+        static let screenshotHotKey = "fileshelf.hotKey.screenshot"
+        static let clipboardHotKey = "fileshelf.hotKey.importClipboard"
+    }
+
+    private let defaults: UserDefaults
+
+    @Published var shakeEnabled: Bool {
+        didSet { defaults.set(shakeEnabled, forKey: Keys.shakeEnabled); onChanged?() }
+    }
+    @Published var shakeMinSegmentPt: Double {
+        didSet { defaults.set(shakeMinSegmentPt, forKey: Keys.shakeMinSegmentPt); onChanged?() }
+    }
+    @Published var shakeWindowMs: Double {
+        didSet { defaults.set(shakeWindowMs, forKey: Keys.shakeWindowMs); onChanged?() }
+    }
+    @Published var shakeRequiredReversals: Int {
+        didSet { defaults.set(shakeRequiredReversals, forKey: Keys.shakeRequiredReversals); onChanged?() }
+    }
+
+    @Published var edgeTriggerEnabled: Bool {
+        didSet { defaults.set(edgeTriggerEnabled, forKey: Keys.edgeTriggerEnabled); onChanged?() }
+    }
+    @Published var edgeDwellMs: Double {
+        didSet { defaults.set(edgeDwellMs, forKey: Keys.edgeDwellMs); onChanged?() }
+    }
+    @Published var edgeThresholdPt: Double {
+        didSet { defaults.set(edgeThresholdPt, forKey: Keys.edgeThresholdPt); onChanged?() }
+    }
+
+    @Published var removeAfterDragOut: Bool {
+        didSet { defaults.set(removeAfterDragOut, forKey: Keys.removeAfterDragOut); onChanged?() }
+    }
+    @Published var autoHideWhenEmpty: Bool {
+        didSet { defaults.set(autoHideWhenEmpty, forKey: Keys.autoHideWhenEmpty); onChanged?() }
+    }
+    @Published var autoHideDelaySeconds: Double {
+        didSet { defaults.set(autoHideDelaySeconds, forKey: Keys.autoHideDelaySeconds); onChanged?() }
+    }
+    @Published var useSolidFallbackMaterial: Bool {
+        didSet { defaults.set(useSolidFallbackMaterial, forKey: Keys.useSolidFallbackMaterial); onChanged?() }
+    }
+
+    @Published var lastScreenshotMode: ScreenshotMode {
+        didSet { defaults.set(lastScreenshotMode.rawValue, forKey: Keys.lastScreenshotMode) }
+    }
+    @Published var copyScreenshotToClipboard: Bool {
+        didSet { defaults.set(copyScreenshotToClipboard, forKey: Keys.copyScreenshotToClipboard) }
+    }
+
+    @Published var toggleShelfHotKey: HotKeyBinding {
+        didSet { saveHotKey(toggleShelfHotKey, forKey: Keys.toggleShelfHotKey); onHotKeysChanged?() }
+    }
+    @Published var screenshotHotKey: HotKeyBinding {
+        didSet { saveHotKey(screenshotHotKey, forKey: Keys.screenshotHotKey); onHotKeysChanged?() }
+    }
+    @Published var clipboardHotKey: HotKeyBinding {
+        didSet { saveHotKey(clipboardHotKey, forKey: Keys.clipboardHotKey); onHotKeysChanged?() }
+    }
+
+    @Published var hotKeyResults: [HotKeyAction: HotKeyRegistrationResult] = [:]
+
+    var onChanged: (() -> Void)?
+    var onHotKeysChanged: (() -> Void)?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+
+        self.shakeEnabled = defaults.object(forKey: Keys.shakeEnabled) as? Bool ?? true
+        self.shakeMinSegmentPt = defaults.object(forKey: Keys.shakeMinSegmentPt) as? Double ?? 15.0
+        self.shakeWindowMs = defaults.object(forKey: Keys.shakeWindowMs) as? Double ?? 350.0
+        self.shakeRequiredReversals = defaults.object(forKey: Keys.shakeRequiredReversals) as? Int ?? 3
+
+        self.edgeTriggerEnabled = defaults.object(forKey: Keys.edgeTriggerEnabled) as? Bool ?? true
+        self.edgeDwellMs = defaults.object(forKey: Keys.edgeDwellMs) as? Double ?? 150.0
+        self.edgeThresholdPt = defaults.object(forKey: Keys.edgeThresholdPt) as? Double ?? 6.0
+
+        self.removeAfterDragOut = defaults.object(forKey: Keys.removeAfterDragOut) as? Bool ?? true
+        self.autoHideWhenEmpty = defaults.object(forKey: Keys.autoHideWhenEmpty) as? Bool ?? true
+        self.autoHideDelaySeconds = defaults.object(forKey: Keys.autoHideDelaySeconds) as? Double ?? 8.0
+        self.useSolidFallbackMaterial = defaults.object(forKey: Keys.useSolidFallbackMaterial) as? Bool ?? false
+
+        let rawMode = defaults.string(forKey: Keys.lastScreenshotMode) ?? ScreenshotMode.area.rawValue
+        self.lastScreenshotMode = ScreenshotMode(rawValue: rawMode) ?? .area
+        self.copyScreenshotToClipboard = defaults.object(forKey: Keys.copyScreenshotToClipboard) as? Bool ?? true
+
+        self.toggleShelfHotKey = Self.loadHotKey(defaults: defaults, key: Keys.toggleShelfHotKey) ?? .defaultToggleShelf
+        self.screenshotHotKey = Self.loadHotKey(defaults: defaults, key: Keys.screenshotHotKey) ?? .defaultScreenshot
+        self.clipboardHotKey = Self.loadHotKey(defaults: defaults, key: Keys.clipboardHotKey) ?? .defaultImportClipboard
+    }
+
+    var allHotKeyBindings: [HotKeyAction: HotKeyBinding] {
+        [
+            .toggleShelf: toggleShelfHotKey,
+            .screenshot: screenshotHotKey,
+            .importClipboard: clipboardHotKey
+        ]
+    }
+
+    var currentShakePreset: ShakeSensitivityPreset {
+        if Int(shakeMinSegmentPt) == 10 && Int(shakeWindowMs) == 450 && shakeRequiredReversals == 2 {
+            return .high
+        }
+        if Int(shakeMinSegmentPt) == 15 && Int(shakeWindowMs) == 350 && shakeRequiredReversals == 3 {
+            return .medium
+        }
+        if Int(shakeMinSegmentPt) == 22 && Int(shakeWindowMs) == 300 && shakeRequiredReversals == 4 {
+            return .low
+        }
+        return .custom
+    }
+
+    func applyShakePreset(_ preset: ShakeSensitivityPreset) {
+        switch preset {
+        case .high:
+            shakeMinSegmentPt = 10
+            shakeWindowMs = 450
+            shakeRequiredReversals = 2
+        case .medium:
+            shakeMinSegmentPt = 15
+            shakeWindowMs = 350
+            shakeRequiredReversals = 3
+        case .low:
+            shakeMinSegmentPt = 22
+            shakeWindowMs = 300
+            shakeRequiredReversals = 4
+        case .custom:
+            break
+        }
+    }
+
+    func resetToDefaults() {
+        shakeEnabled = true
+        applyShakePreset(.medium)
+        edgeTriggerEnabled = true
+        edgeDwellMs = 150
+        edgeThresholdPt = 6
+        removeAfterDragOut = true
+        autoHideWhenEmpty = true
+        autoHideDelaySeconds = 8
+        useSolidFallbackMaterial = false
+        lastScreenshotMode = .area
+        copyScreenshotToClipboard = true
+        toggleShelfHotKey = .defaultToggleShelf
+        screenshotHotKey = .defaultScreenshot
+        clipboardHotKey = .defaultImportClipboard
+    }
+
+    private func saveHotKey(_ binding: HotKeyBinding, forKey key: String) {
+        if let data = try? JSONEncoder().encode(binding) {
+            defaults.set(data, forKey: key)
+        }
+    }
+
+    private static func loadHotKey(defaults: UserDefaults, key: String) -> HotKeyBinding? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(HotKeyBinding.self, from: data)
+    }
+}
