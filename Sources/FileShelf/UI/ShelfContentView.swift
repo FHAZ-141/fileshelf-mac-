@@ -224,23 +224,19 @@ struct ShelfContentView: View {
             VStack(spacing: 8) {
                 Image(systemName: store.isDragTargeted ? "arrow.down.circle.fill" : "plus.square.dashed")
                     .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(store.isDragTargeted ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(store.isDragTargeted ? Color.accentColor : Color.primary.opacity(0.75))
                     .scaleEffect(store.isDragTargeted ? 1.1 : 1.0)
                     .animation(.easeOut(duration: 0.14), value: store.isDragTargeted)
 
                 Text(store.isDragTargeted ? "松开暂存" : "拖入文件、图片或文本")
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.82))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.primary.opacity(store.isDragTargeted ? 0.10 : 0.04))
-            )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
-                        store.isDragTargeted ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.10),
+                        store.isDragTargeted ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.22),
                         style: StrokeStyle(lineWidth: 1, dash: [5, 4])
                     )
             )
@@ -251,7 +247,8 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
 
@@ -260,7 +257,8 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }

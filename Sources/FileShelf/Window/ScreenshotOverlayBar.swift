@@ -3,17 +3,18 @@ import CoreGraphics
 import SwiftUI
 
 enum ScreenshotCaptureTarget: Sendable {
-    case rect(CGRect)          // CoreGraphics top-left coordinates (points)
-    case window(CGWindowID)
-    case fullscreen
+    case frozenImage(CGImage)   // Already cropped/captured from instant freeze-frame
+    case rect(CGRect)           // Live fallback: CoreGraphics top-left coordinates
+    case window(CGWindowID)     // Live fallback
+    case fullscreen             // Live fallback
     case delayed3s
 }
 
-/// Manages the true Windows 11 Snipping Tool (`⇧⌘S`) experience:
-/// - Full-screen interactive capture overlay + floating top-center mode bar appear together.
-/// - The remembered mode is active immediately: drag right away for Area, click a highlighted
-///   window for Window, or click anywhere for Fullscreen / Delayed 3s.
-/// - Clicking a mode on the top bar switches the live overlay mode immediately and remembers it.
+/// Manages the Windows 11 / Snipaste–style `⇧⌘S` freeze-frame capture experience:
+/// - Captures a frozen Retina snapshot of the screen the exact millisecond `⇧⌘S` is pressed
+///   (BEFORE activating FileShelf, so Control Center, dropdown menus, and popovers stay frozen!).
+/// - Displays the frozen frame inside a full-screen overlay + floating Liquid Glass top mode bar.
+/// - Dragging a rect or clicking a window crops directly from the frozen CGImage in < 5ms.
 @MainActor
 final class ScreenshotSessionController {
     private var overlayWindows: [CaptureOverlayWindow] = []
@@ -27,6 +28,7 @@ final class ScreenshotSessionController {
 
     func beginSession(
         rememberedMode: ScreenshotMode,
+        frozenSnapshots: [CGDirectDisplayID: CGImage],
         onModeChanged: @escaping (ScreenshotMode) -> Void,
         onCaptureTarget: @escaping (ScreenshotMode, ScreenshotCaptureTarget) -> Void,
         onCancel: @escaping () -> Void
@@ -37,13 +39,14 @@ final class ScreenshotSessionController {
         self.onCaptureTarget = onCaptureTarget
         self.onCancel = onCancel
 
-        // Snapshot visible windows once at session start for crisp Window-mode hover highlighting.
         let windowSnapshots = Self.fetchVisibleWindows()
 
-        // Create a full-screen interactive overlay for every connected display.
         for screen in NSScreen.screens {
+            let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            let frozen = frozenSnapshots[displayID]
             let overlay = CaptureOverlayWindow(
                 screen: screen,
+                frozenImage: frozen,
                 mode: rememberedMode,
                 windows: windowSnapshots,
                 onComplete: { [weak self] target in
@@ -60,7 +63,6 @@ final class ScreenshotSessionController {
             overlay.orderFrontRegardless()
         }
 
-        // Float the Windows-style mode bar ABOVE the capture overlay at top-center.
         let bar = ScreenshotBarPanel(
             initialMode: rememberedMode,
             onSelectMode: { [weak self] newMode in
@@ -96,9 +98,13 @@ final class ScreenshotSessionController {
             overlay.updateMode(newMode)
         }
 
-        // If user explicitly clicks Fullscreen or Delayed 3s on the top bar, start immediately!
         if newMode == .fullscreen {
-            completeCapture(target: .fullscreen)
+            // Use the already-frozen primary display snapshot immediately!
+            if let frozen = overlayWindows.first?.frozenImage {
+                completeCapture(target: .frozenImage(frozen))
+            } else {
+                completeCapture(target: .fullscreen)
+            }
         } else if newMode == .delayed3s {
             completeCapture(target: .delayed3s)
         }
@@ -157,10 +163,11 @@ private struct WindowSnapshot {
     let appKitFrame: NSRect
 }
 
-// MARK: - Full-Screen Direct Capture Overlay
+// MARK: - Full-Screen Direct Capture Overlay (with Freeze-Frame Support)
 
 @MainActor
 private final class CaptureOverlayWindow: NSPanel {
+    let frozenImage: CGImage?
     private let overlayView: CaptureOverlayView
     private let onSelectModeShortcut: (ScreenshotMode) -> Void
     private let onCancel: () -> Void
@@ -168,18 +175,21 @@ private final class CaptureOverlayWindow: NSPanel {
 
     init(
         screen: NSScreen,
+        frozenImage: CGImage?,
         mode: ScreenshotMode,
         windows: [WindowSnapshot],
         onComplete: @escaping (ScreenshotCaptureTarget) -> Void,
         onCancel: @escaping () -> Void,
         onSelectModeShortcut: @escaping (ScreenshotMode) -> Void
     ) {
+        self.frozenImage = frozenImage
         self.onComplete = onComplete
         self.onCancel = onCancel
         self.onSelectModeShortcut = onSelectModeShortcut
         self.overlayView = CaptureOverlayView(
             frame: NSRect(origin: .zero, size: screen.frame.size),
             screenFrame: screen.frame,
+            frozenImage: frozenImage,
             mode: mode,
             windows: windows,
             onComplete: onComplete,
@@ -194,7 +204,7 @@ private final class CaptureOverlayWindow: NSPanel {
         )
 
         level = .screenSaver
-        isOpaque = false
+        isOpaque = (frozenImage != nil)
         backgroundColor = .clear
         hasShadow = false
         ignoresMouseEvents = false
@@ -228,7 +238,11 @@ private final class CaptureOverlayWindow: NSPanel {
             onSelectModeShortcut(.delayed3s)
         case 36, 49, 76: // Return / Space
             if overlayView.mode == .fullscreen {
-                onComplete(.fullscreen)
+                if let frozenImage {
+                    onComplete(.frozenImage(frozenImage))
+                } else {
+                    onComplete(.fullscreen)
+                }
             } else if overlayView.mode == .delayed3s {
                 onComplete(.delayed3s)
             }
@@ -242,6 +256,7 @@ private final class CaptureOverlayWindow: NSPanel {
 private final class CaptureOverlayView: NSView {
     private(set) var mode: ScreenshotMode
     private let screenFrame: NSRect
+    private let frozenImage: CGImage?
     private let windows: [WindowSnapshot]
     private let onComplete: (ScreenshotCaptureTarget) -> Void
     private let onCancel: () -> Void
@@ -254,12 +269,14 @@ private final class CaptureOverlayView: NSView {
     init(
         frame: NSRect,
         screenFrame: NSRect,
+        frozenImage: CGImage?,
         mode: ScreenshotMode,
         windows: [WindowSnapshot],
         onComplete: @escaping (ScreenshotCaptureTarget) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.screenFrame = screenFrame
+        self.frozenImage = frozenImage
         self.mode = mode
         self.windows = windows
         self.onComplete = onComplete
@@ -333,13 +350,29 @@ private final class CaptureOverlayView: NSView {
         case .window:
             updateHoveredWindow(atScreenPoint: NSEvent.mouseLocation)
             if let hoveredWindow {
-                onComplete(.window(hoveredWindow.id))
+                let localRect = NSRect(
+                    x: hoveredWindow.appKitFrame.origin.x - screenFrame.origin.x,
+                    y: hoveredWindow.appKitFrame.origin.y - screenFrame.origin.y,
+                    width: hoveredWindow.appKitFrame.width,
+                    height: hoveredWindow.appKitFrame.height
+                ).intersection(bounds)
+                if let cropped = cropFrozenImage(localAppKitRect: localRect) {
+                    onComplete(.frozenImage(cropped))
+                } else {
+                    onComplete(.window(hoveredWindow.id))
+                }
+            } else if let frozenImage {
+                onComplete(.frozenImage(frozenImage))
             } else {
                 onComplete(.fullscreen)
             }
 
         case .fullscreen:
-            onComplete(.fullscreen)
+            if let frozenImage {
+                onComplete(.frozenImage(frozenImage))
+            } else {
+                onComplete(.fullscreen)
+            }
 
         case .delayed3s:
             onComplete(.delayed3s)
@@ -369,7 +402,12 @@ private final class CaptureOverlayView: NSView {
             return
         }
 
-        // Convert local view rect -> global AppKit screen rect -> CoreGraphics top-left rect.
+        // Crop directly from the frozen Retina CGImage if available (instant & preserves menus!).
+        if let cropped = cropFrozenImage(localAppKitRect: localRect) {
+            onComplete(.frozenImage(cropped))
+            return
+        }
+
         let globalAppKitRect = NSRect(
             x: screenFrame.origin.x + localRect.origin.x,
             y: screenFrame.origin.y + localRect.origin.y,
@@ -386,6 +424,21 @@ private final class CaptureOverlayView: NSView {
         onComplete(.rect(cgRect))
     }
 
+    private func cropFrozenImage(localAppKitRect: NSRect) -> CGImage? {
+        guard let frozenImage, bounds.width > 0, bounds.height > 0 else { return nil }
+        let scaleX = CGFloat(frozenImage.width) / bounds.width
+        let scaleY = CGFloat(frozenImage.height) / bounds.height
+        // CGImage.cropping uses top-left origin while NSView bounds uses bottom-left origin.
+        let cropRect = CGRect(
+            x: localAppKitRect.minX * scaleX,
+            y: (bounds.height - localAppKitRect.maxY) * scaleY,
+            width: localAppKitRect.width * scaleX,
+            height: localAppKitRect.height * scaleY
+        ).integral
+        guard cropRect.width >= 2, cropRect.height >= 2 else { return nil }
+        return frozenImage.cropping(to: cropRect)
+    }
+
     private func updateHoveredWindow(atScreenPoint point: NSPoint) {
         let match = windows.first { $0.appKitFrame.contains(point) }
         if match?.id != hoveredWindow?.id {
@@ -395,13 +448,21 @@ private final class CaptureOverlayView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.26).setFill()
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+
+        // Draw frozen desktop snapshot as background if available.
+        if let frozenImage {
+            ctx.draw(frozenImage, in: bounds)
+        }
+
+        // Apply subtle dim scrim across the screen.
+        NSColor.black.withAlphaComponent(0.28).setFill()
         bounds.fill()
 
         switch mode {
         case .area:
             if let rect = currentSelectionRect, rect.width > 1, rect.height > 1 {
-                drawCutout(rect: rect, borderColor: .white, showSizeBadge: true)
+                drawCutout(rect: rect, in: ctx, borderColor: .white, showSizeBadge: true)
             }
 
         case .window:
@@ -412,7 +473,7 @@ private final class CaptureOverlayView: NSView {
                     width: win.appKitFrame.width,
                     height: win.appKitFrame.height
                 )
-                drawCutout(rect: localRect, borderColor: .controlAccentColor, showSizeBadge: false)
+                drawCutout(rect: localRect, in: ctx, borderColor: .controlAccentColor, showSizeBadge: false)
             }
 
         case .fullscreen, .delayed3s:
@@ -421,10 +482,18 @@ private final class CaptureOverlayView: NSView {
         }
     }
 
-    private func drawCutout(rect: NSRect, borderColor: NSColor, showSizeBadge: Bool) {
-        NSGraphicsContext.current?.compositingOperation = .clear
-        NSBezierPath(rect: rect).fill()
-        NSGraphicsContext.current?.compositingOperation = .sourceOver
+    private func drawCutout(rect: NSRect, in ctx: CGContext, borderColor: NSColor, showSizeBadge: Bool) {
+        if let frozenImage {
+            // Re-draw crisp un-dimmed frozen image inside the selected rectangle!
+            ctx.saveGState()
+            ctx.clip(to: rect)
+            ctx.draw(frozenImage, in: bounds)
+            ctx.restoreGState()
+        } else {
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(rect: rect).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+        }
 
         borderColor.setStroke()
         let border = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
@@ -472,7 +541,7 @@ private final class CaptureOverlayView: NSView {
     }
 }
 
-// MARK: - Top-Center Floating Mode Bar
+// MARK: - Top-Center Floating Liquid Glass Mode Bar
 
 @MainActor
 private final class ScreenshotBarPanel: NSPanel {
@@ -501,7 +570,6 @@ private final class ScreenshotBarPanel: NSPanel {
         )
 
         isFloatingPanel = true
-        // Float strictly ABOVE CaptureOverlayWindow (.screenSaver).
         level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -513,6 +581,21 @@ private final class ScreenshotBarPanel: NSPanel {
         hosting.frame = rect
         hosting.autoresizingMask = [.width, .height]
         self.hostingView = hosting
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: rect)
+            glass.cornerRadius = 28
+            glass.style = .clear
+            glass.tintColor = nil
+            if #available(macOS 27.0, *) {
+                glass.effectIsInteractive = true
+            }
+            glass.contentView = hosting
+            contentView = glass
+            return
+        }
+        #endif
 
         let glassBackdrop = LiquidGlassBackdropView(
             frame: rect,
@@ -582,11 +665,11 @@ private struct ScreenshotBarContentView: View {
                     .foregroundStyle(isSelected ? Color.white : Color.primary)
                     .frame(width: 78, height: 46)
                     .background(
-                        RoundedRectangle(cornerRadius: 11)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(
                                 isSelected
                                     ? Color.accentColor
-                                    : Color.primary.opacity(isHovered ? 0.14 : 0.06)
+                                    : Color.primary.opacity(isHovered ? 0.14 : 0.04)
                             )
                     )
                 }
@@ -596,10 +679,6 @@ private struct ScreenshotBarContentView: View {
                 }
                 .help("\(mode.title)截屏（快捷键 \(mode.shortcutDigit)）")
             }
-
-            Divider()
-                .frame(height: 28)
-                .padding(.horizontal, 2)
 
             Button(action: onCancel) {
                 Image(systemName: "xmark")

@@ -315,7 +315,27 @@ final class ShelfStore: ObservableObject {
         return 0
     }
 
-    // MARK: - Native ScreenCaptureKit Screenshot Capture
+    // MARK: - Native ScreenCaptureKit Screenshot & Freeze-Frame Capture
+
+    nonisolated static func captureFrozenDisplays() async -> [CGDirectDisplayID: CGImage] {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
+            return [:]
+        }
+        let scale = await MainActor.run { NSScreen.main?.backingScaleFactor ?? 2.0 }
+        var snapshots: [CGDirectDisplayID: CGImage] = [:]
+
+        for display in content.displays {
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let config = SCStreamConfiguration()
+            config.width = max(1, Int((display.frame.width * scale).rounded()))
+            config.height = max(1, Int((display.frame.height * scale).rounded()))
+            config.showsCursor = false
+            if let img = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) {
+                snapshots[display.displayID] = img
+            }
+        }
+        return snapshots
+    }
 
     func captureScreenshot(
         target: ScreenshotCaptureTarget,
@@ -335,19 +355,20 @@ final class ShelfStore: ObservableObject {
         Task { [weak self] in
             var captured = false
 
-            if case .delayed3s = target {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-            }
-
-            // Use Apple's native ScreenCaptureKit (SCScreenshotManager) to avoid legacy
-            // `screencapture -R` repeated TCC permission prompts.
-            if let cgImage = try? await Self.captureCGImage(target: target) {
+            switch target {
+            case .frozenImage(let cgImage):
                 captured = Self.writePNG(cgImage: cgImage, to: destURL)
-            }
 
-            if !captured {
-                // Fallback to privileged interactive `-i` mode if Screen Recording is not yet active.
-                captured = await Self.runInteractiveFallback(target: target, destURL: destURL)
+            default:
+                if case .delayed3s = target {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+                if let cgImage = try? await Self.captureCGImage(target: target) {
+                    captured = Self.writePNG(cgImage: cgImage, to: destURL)
+                }
+                if !captured {
+                    captured = await Self.runInteractiveFallback(target: target, destURL: destURL)
+                }
             }
 
             await MainActor.run { [weak self] in
@@ -369,6 +390,9 @@ final class ShelfStore: ObservableObject {
         let scale = await MainActor.run { NSScreen.main?.backingScaleFactor ?? 2.0 }
 
         switch target {
+        case .frozenImage(let cgImage):
+            return cgImage
+
         case .rect(let cgRect):
             let display = content.displays.first(where: { $0.frame.intersects(cgRect) })
                 ?? content.displays.first

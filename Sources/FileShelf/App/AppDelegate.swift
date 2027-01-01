@@ -356,24 +356,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             screenshotController.endSession()
             return
         }
-        screenshotController.beginSession(
-            rememberedMode: settings.lastScreenshotMode,
-            onModeChanged: { [weak self] mode in
-                self?.settings.lastScreenshotMode = mode
-            },
-            onCaptureTarget: { [weak self] mode, target in
-                self?.runScreenshot(mode: mode, target: target)
-            },
-            onCancel: {}
-        )
+
+        // Freeze-frame capture BEFORE activating FileShelf so Control Center,
+        // right-click menus, and hover popovers stay frozen on screen!
+        Task { @MainActor [weak self] in
+            let snapshots = await ShelfStore.captureFrozenDisplays()
+            guard let self else { return }
+            self.screenshotController.beginSession(
+                rememberedMode: self.settings.lastScreenshotMode,
+                frozenSnapshots: snapshots,
+                onModeChanged: { [weak self] mode in
+                    self?.settings.lastScreenshotMode = mode
+                },
+                onCaptureTarget: { [weak self] mode, target in
+                    self?.runScreenshot(mode: mode, target: target)
+                },
+                onCancel: {}
+            )
+        }
     }
 
     private func runScreenshot(mode: ScreenshotMode, target: ScreenshotCaptureTarget) {
         settings.lastScreenshotMode = mode
         shelfPanel?.hideShelf()
 
-        // Brief delay so the capture overlay and top mode bar vanish before pixels are read.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+        let delay: TimeInterval = {
+            if case .frozenImage = target { return 0.0 }
+            return 0.08
+        }()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.store.captureScreenshot(
                 target: target,
