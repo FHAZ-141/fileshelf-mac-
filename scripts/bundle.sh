@@ -44,6 +44,16 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 strip -x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+
+# Stamp the host macOS SDK version into LC_BUILD_VERSION so macOS 26/27 enables native
+# Liquid Glass rendering instead of legacy macOS 14 compatibility mode.
+SDK_VER="$(xcrun --show-sdk-version 2>/dev/null || true)"
+if [[ -n "$SDK_VER" ]] && command -v vtool >/dev/null 2>&1; then
+    vtool -set-build-version macos 14.0 "$SDK_VER" -replace \
+        -output "$APP_BUNDLE/Contents/MacOS/$APP_NAME" \
+        "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+fi
+
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 if [[ -f "$ROOT_DIR/Resources/AppIcon.icns" ]]; then
     cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
