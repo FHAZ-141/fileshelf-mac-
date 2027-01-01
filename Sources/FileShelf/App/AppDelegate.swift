@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenu: NSMenu?
     private let hotKeyManager = HotKeyManager()
     private let shakeDetector = ShakeDetector()
+    private let folderWatcher = FolderWatcher()
+    private let floatingImageManager = FloatingImageManager()
     private let updateChecker = UpdateChecker()
     private let settings = SettingsStore()
     private let store = ShelfStore()
@@ -34,11 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let panel = ShelfPanel(
             store: store,
+            onPinImage: { [weak self] url in
+                self?.floatingImageManager.pinImage(at: url)
+            },
             onCaptureScreenshot: { [weak self] in
                 self?.presentScreenshotModeBar()
             },
             onOpenSettings: { [weak self] in
                 self?.openSettingsWindow()
+            },
+            onCheckForUpdates: { [weak self] in
+                self?.updateChecker.checkForUpdates(interactive: true)
             },
             onQuit: { [weak self] in
                 self?.quitApp()
@@ -46,13 +54,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.shelfPanel = panel
 
+        floatingImageManager.onOCRRequested = { [weak self] url in
+            guard let self else { return }
+            FileActions.recognizeText(fromURLs: [url], store: self.store)
+            self.showShelfBelowStatusItem()
+        }
+
+        folderWatcher.onNewFilesDetected = { [weak self] urls in
+            guard let self else { return }
+            let added = self.store.addLocalFiles(urls)
+            if added > 0 {
+                self.showShelfBelowStatusItem()
+            }
+        }
+
         settings.onChanged = { [weak self] in
             self?.syncSettingsToComponents()
         }
         settings.onHotKeysChanged = { [weak self] in
             self?.registerAllHotKeys()
         }
+        settings.onWatchedFoldersChanged = { [weak self] in
+            guard let self else { return }
+            self.folderWatcher.updateWatchedPaths(self.settings.activeWatchedFolderPaths)
+        }
         syncSettingsToComponents()
+        folderWatcher.updateWatchedPaths(settings.activeWatchedFolderPaths)
 
         store.onItemsCountChanged = { [weak self] count in
             self?.updateStatusBadge(count: count)
@@ -85,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager.unregisterAll()
         shakeDetector.stop()
+        folderWatcher.stopAll()
+        floatingImageManager.closeAll()
         store.clearAll()
         ShelfStore.cleanupCacheDirectory()
         DistributedNotificationCenter.default().removeObserver(self)

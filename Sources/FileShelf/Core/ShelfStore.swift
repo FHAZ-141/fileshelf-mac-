@@ -152,6 +152,7 @@ final class ShelfStore: ObservableObject {
     @Published var isDragTargeted: Bool = false
     @Published var removeAfterDragOut: Bool = true
     @Published var isPinned: Bool = false
+    @Published var isDockedToEdge: Bool = false
     @Published private(set) var thumbnails: [UUID: NSImage] = [:]
 
     private var thumbnailOrder: [UUID] = []

@@ -5,35 +5,45 @@ struct ShelfContentView: View {
     @ObservedObject var store: ShelfStore
     let onStartDrag: (UUID, UUID?, NSEvent) -> Void
     let onQuickLook: ([ShelfItem]) -> Void
+    let onPinImage: (URL) -> Void
+    let onDockToEdge: () -> Void
+    let onUndock: () -> Void
     let onCaptureScreenshot: () -> Void
     let onImportClipboard: () -> Void
     let onOpenSettings: () -> Void
+    let onCheckForUpdates: () -> Void
     let onClose: () -> Void
     let onQuit: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            minimalHeader
-
-            if store.isEmpty {
-                emptyStateView
+        Group {
+            if store.isDockedToEdge {
+                dockedBreathingTab
             } else {
-                Divider()
-                    .opacity(0.22)
+                VStack(spacing: 0) {
+                    minimalHeader
 
-                HStack(spacing: 0) {
-                    groupListView
+                    if store.isEmpty {
+                        emptyStateView
+                    } else {
+                        Divider()
+                            .opacity(0.20)
 
-                    Divider()
-                        .opacity(0.22)
+                        HStack(spacing: 0) {
+                            groupListView
 
-                    rightActionRail
+                            Divider()
+                                .opacity(0.20)
+
+                            rightActionRail
+                        }
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(
-            RoundedRectangle(cornerRadius: 18)
+            RoundedRectangle(cornerRadius: store.isDockedToEdge ? 7 : 18)
                 .strokeBorder(
                     store.isDragTargeted ? Color.accentColor : Color.clear,
                     lineWidth: store.isDragTargeted ? 2.5 : 0
@@ -43,7 +53,28 @@ struct ShelfContentView: View {
         )
     }
 
-    // MARK: - Minimal Top Bar
+    // MARK: - Docked Edge Breathing Tab
+
+    private var dockedBreathingTab: some View {
+        Button(action: onUndock) {
+            VStack(spacing: 6) {
+                Capsule()
+                    .fill(store.isEmpty ? Color.secondary.opacity(0.55) : Color.accentColor)
+                    .frame(width: 4, height: 38)
+                if store.totalItemCount > 0 {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("悬停或点击展开 FileShelf")
+    }
+
+    // MARK: - Polished Header Bar
 
     private var minimalHeader: some View {
         HStack(spacing: 6) {
@@ -64,77 +95,95 @@ struct ShelfContentView: View {
 
             Spacer()
 
-            Button {
-                store.isPinned.toggle()
-            } label: {
-                Image(systemName: store.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(store.isPinned ? Color.accentColor : Color.secondary)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        store.isPinned ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.08),
-                        in: Circle()
-                    )
-            }
-            .buttonStyle(.plain)
-            .help(store.isPinned ? "已锁定常驻（点击取消）" : "锁定常驻（拖空不自动隐藏）")
-
-            Menu {
+            HStack(spacing: 5) {
                 Button {
-                    onCaptureScreenshot()
+                    store.isPinned.toggle()
                 } label: {
-                    Label("快捷截屏入架", systemImage: "camera.viewfinder")
+                    Image(systemName: store.isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(store.isPinned ? Color.accentColor : Color.secondary)
+                        .frame(width: 21, height: 21)
+                        .background(
+                            store.isPinned ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07),
+                            in: Circle()
+                        )
                 }
+                .buttonStyle(.plain)
+                .help(store.isPinned ? "已锁定常驻" : "锁定常驻（拖空不自动隐藏）")
 
-                Button {
-                    onImportClipboard()
-                } label: {
-                    Label("从剪贴板添加", systemImage: "doc.on.clipboard")
+                Button(action: onDockToEdge) {
+                    Image(systemName: "sidebar.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 21, height: 21)
+                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
+                .buttonStyle(.plain)
+                .help("停靠折叠到屏边（拖到屏边也会自动吸附）")
 
-                if !store.isEmpty {
-                    Divider()
-                    Button(role: .destructive) {
-                        store.clearAll()
+                Menu {
+                    Button {
+                        onCaptureScreenshot()
                     } label: {
-                        Label("清空全部", systemImage: "trash")
+                        Label("快捷截屏入架", systemImage: "camera.viewfinder")
                     }
-                }
 
-                Divider()
+                    Button {
+                        onImportClipboard()
+                    } label: {
+                        Label("从剪贴板添加", systemImage: "doc.on.clipboard")
+                    }
 
-                Button {
-                    onOpenSettings()
+                    if !store.isEmpty {
+                        Divider()
+                        Button(role: .destructive) {
+                            store.clearAll()
+                        } label: {
+                            Label("清空全部", systemImage: "trash")
+                        }
+                    }
+
+                    Divider()
+
+                    Button {
+                        onOpenSettings()
+                    } label: {
+                        Label("偏好设置…", systemImage: "gearshape")
+                    }
+
+                    Button {
+                        onCheckForUpdates()
+                    } label: {
+                        Label("检查更新…", systemImage: "arrow.triangle.2.circlepath")
+                    }
+
+                    Button {
+                        onQuit()
+                    } label: {
+                        Label("退出 FileShelf", systemImage: "power")
+                    }
                 } label: {
-                    Label("偏好设置…", systemImage: "gearshape")
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 21, height: 21)
+                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("更多操作")
 
-                Button {
-                    onQuit()
-                } label: {
-                    Label("退出 FileShelf", systemImage: "power")
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 21, height: 21)
+                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .background(Color.primary.opacity(0.08), in: Circle())
+                .buttonStyle(.plain)
+                .help("隐藏 (Esc)")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("更多操作")
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .background(Color.primary.opacity(0.08), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("隐藏 (Esc)")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -147,7 +196,7 @@ struct ShelfContentView: View {
             Spacer(minLength: 4)
 
             Image(systemName: store.isDragTargeted ? "arrow.down.circle.fill" : "plus.square.dashed")
-                .font(.system(size: 32, weight: .light))
+                .font(.system(size: 30, weight: .light))
                 .foregroundStyle(store.isDragTargeted ? Color.accentColor : Color.secondary)
                 .scaleEffect(store.isDragTargeted ? 1.1 : 1.0)
                 .animation(.easeOut(duration: 0.14), value: store.isDragTargeted)
@@ -182,7 +231,7 @@ struct ShelfContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Left File List (Always Visible When Non-Empty)
+    // MARK: - Left File List
 
     private var groupListView: some View {
         ScrollView {
@@ -192,7 +241,8 @@ struct ShelfContentView: View {
                         group: group,
                         store: store,
                         onStartDrag: onStartDrag,
-                        onQuickLook: onQuickLook
+                        onQuickLook: onQuickLook,
+                        onPinImage: onPinImage
                     )
                 }
             }
@@ -201,91 +251,78 @@ struct ShelfContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Right-Side Dropover-Style Action Rail
+    // MARK: - Right-Side Dropover-Style Action Rail (Balanced & Clean)
 
     private var rightActionRail: some View {
         let allItems = store.allItems
         let hasFiles = allItems.contains { !$0.isMissing && $0.fileURL != nil }
-        let hasImages = allItems.contains { FileActions.isImageItem($0) }
+        let imageItems = allItems.filter { FileActions.isImageItem($0) }
+        let hasImages = !imageItems.isEmpty
 
-        return VStack(spacing: 6) {
-            railButton(
-                icon: "eye",
-                help: "快速预览 (空格)",
-                enabled: hasFiles
-            ) {
+        return VStack(spacing: 5) {
+            railButton(icon: "eye", help: "快速预览 (空格)", enabled: hasFiles) {
                 onQuickLook(allItems)
             }
 
-            railButton(
-                icon: "doc.zipper",
-                help: "一键打包为 ZIP",
-                enabled: hasFiles
-            ) {
+            railButton(icon: "text.viewfinder", help: "OCR 识别图片文字（自动复制并入架）", enabled: hasImages) {
+                FileActions.recognizeText(from: imageItems, store: store)
+            }
+
+            railButton(icon: "pin.square", help: "将图片钉在桌面悬浮对照（滚轮缩放）", enabled: hasImages) {
+                if let url = imageItems.first?.fileURL {
+                    onPinImage(url)
+                }
+            }
+
+            Divider()
+                .frame(width: 22)
+                .opacity(0.25)
+                .padding(.vertical, 1)
+
+            railButton(icon: "doc.zipper", help: "一键打包为 ZIP", enabled: hasFiles) {
                 FileActions.createZipArchive(items: allItems, store: store)
             }
 
-            railButton(
-                icon: "paperplane",
-                help: "通过 AirDrop 分享",
-                enabled: hasFiles
-            ) {
+            railButton(icon: "paperplane", help: "通过 AirDrop 分享", enabled: hasFiles) {
                 FileActions.shareViaAirDrop(items: allItems)
             }
 
             Menu {
                 Button("转为 JPEG（压缩体积）") {
-                    FileActions.processImages(items: allItems, action: .convertToJPEG, store: store)
+                    FileActions.processImages(items: imageItems, action: .convertToJPEG, store: store)
                 }
                 Button("转为 PNG") {
-                    FileActions.processImages(items: allItems, action: .convertToPNG, store: store)
+                    FileActions.processImages(items: imageItems, action: .convertToPNG, store: store)
                 }
                 Button("尺寸缩小 50%") {
-                    FileActions.processImages(items: allItems, action: .resizeHalf, store: store)
+                    FileActions.processImages(items: imageItems, action: .resizeHalf, store: store)
                 }
             } label: {
                 Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(hasImages ? .primary : .tertiary)
-                    .frame(width: 30, height: 30)
-                    .background(Color.primary.opacity(hasImages ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 8))
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(hasImages ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 7))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(!hasImages)
-            .help("图片转格式 / 压缩缩放")
-
-            railButton(
-                icon: "doc.on.clipboard",
-                help: "复制全部到剪贴板",
-                enabled: !allItems.isEmpty
-            ) {
-                FileActions.copyToClipboard(items: allItems)
-            }
-
-            railButton(
-                icon: "camera.viewfinder",
-                help: "快捷截屏入架",
-                enabled: true
-            ) {
-                onCaptureScreenshot()
-            }
+            .help("图片转格式 / 缩放")
 
             Spacer(minLength: 4)
 
-            railButton(
-                icon: "trash",
-                help: "清空全部",
-                enabled: !allItems.isEmpty,
-                isDestructive: true
-            ) {
+            railButton(icon: "doc.on.clipboard", help: "复制全部到剪贴板", enabled: !allItems.isEmpty) {
+                FileActions.copyToClipboard(items: allItems)
+            }
+
+            railButton(icon: "trash", help: "清空全部", enabled: !allItems.isEmpty, isDestructive: true) {
                 store.clearAll()
             }
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 6)
-        .frame(width: 44)
+        .frame(width: 42)
     }
 
     private func railButton(
@@ -297,16 +334,16 @@ struct ShelfContentView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(
                     !enabled
-                        ? Color.secondary.opacity(0.35)
+                        ? Color.secondary.opacity(0.32)
                         : (isDestructive ? Color.red.opacity(0.85) : Color.primary)
                 )
-                .frame(width: 30, height: 30)
+                .frame(width: 28, height: 28)
                 .background(
                     Color.primary.opacity(enabled ? 0.08 : 0.03),
-                    in: RoundedRectangle(cornerRadius: 8)
+                    in: RoundedRectangle(cornerRadius: 7)
                 )
         }
         .buttonStyle(.plain)
@@ -322,6 +359,7 @@ private struct ShelfGroupRow: View {
     @ObservedObject var store: ShelfStore
     let onStartDrag: (UUID, UUID?, NSEvent) -> Void
     let onQuickLook: ([ShelfItem]) -> Void
+    let onPinImage: (URL) -> Void
 
     @State private var isHovered = false
 
@@ -361,7 +399,7 @@ private struct ShelfGroupRow: View {
                     Spacer(minLength: group.isStack ? 68 : 48)
                 }
                 .padding(.horizontal, 9)
-                .padding(.vertical, 7)
+                .padding(.vertical, 7.5)
                 .background(
                     RoundedRectangle(cornerRadius: 11)
                         .fill(Color.primary.opacity(isHovered ? 0.11 : 0.065))
@@ -379,7 +417,6 @@ private struct ShelfGroupRow: View {
                     )
                 )
 
-                // Per-row quick controls (always easy to tap on touchscreen too)
                 HStack(spacing: 4) {
                     if group.isStack {
                         Button {
@@ -425,7 +462,6 @@ private struct ShelfGroupRow: View {
                         ExpandedSubItemRow(
                             item: item,
                             thumbnail: store.thumbnail(for: item),
-                            store: store,
                             onStartDrag: { event in
                                 onStartDrag(group.id, item.id, event)
                             },
@@ -445,7 +481,8 @@ private struct ShelfGroupRow: View {
 
     private func itemActionMenu(items: [ShelfItem], onRemove: @escaping () -> Void) -> some View {
         let hasFiles = items.contains { !$0.isMissing && $0.fileURL != nil }
-        let hasImages = items.contains { FileActions.isImageItem($0) }
+        let imageItems = items.filter { FileActions.isImageItem($0) }
+        let hasImages = !imageItems.isEmpty
 
         return Menu {
             if hasFiles {
@@ -453,6 +490,34 @@ private struct ShelfGroupRow: View {
                     onQuickLook(items)
                 } label: {
                     Label("快速预览 (Quick Look)", systemImage: "eye")
+                }
+
+                if hasImages {
+                    Button {
+                        FileActions.recognizeText(from: imageItems, store: store)
+                    } label: {
+                        Label("OCR 识别文字", systemImage: "text.viewfinder")
+                    }
+
+                    if let firstImgURL = imageItems.first?.fileURL {
+                        Button {
+                            onPinImage(firstImgURL)
+                        } label: {
+                            Label("钉在桌面悬浮贴图", systemImage: "pin.square")
+                        }
+                    }
+
+                    Menu("图片处理") {
+                        Button("转为 JPEG（压缩）") {
+                            FileActions.processImages(items: imageItems, action: .convertToJPEG, store: store)
+                        }
+                        Button("转为 PNG") {
+                            FileActions.processImages(items: imageItems, action: .convertToPNG, store: store)
+                        }
+                        Button("尺寸缩小 50%") {
+                            FileActions.processImages(items: imageItems, action: .resizeHalf, store: store)
+                        }
+                    }
                 }
 
                 Button {
@@ -465,20 +530,6 @@ private struct ShelfGroupRow: View {
                     FileActions.shareViaAirDrop(items: items)
                 } label: {
                     Label("AirDrop 分享", systemImage: "paperplane")
-                }
-
-                if hasImages {
-                    Menu("图片处理") {
-                        Button("转为 JPEG（压缩）") {
-                            FileActions.processImages(items: items, action: .convertToJPEG, store: store)
-                        }
-                        Button("转为 PNG") {
-                            FileActions.processImages(items: items, action: .convertToPNG, store: store)
-                        }
-                        Button("尺寸缩小 50%") {
-                            FileActions.processImages(items: items, action: .resizeHalf, store: store)
-                        }
-                    }
                 }
 
                 Divider()
@@ -524,7 +575,6 @@ private struct ShelfGroupRow: View {
 private struct ExpandedSubItemRow: View {
     let item: ShelfItem
     let thumbnail: NSImage
-    @ObservedObject var store: ShelfStore
     let onStartDrag: (NSEvent) -> Void
     let onQuickLook: () -> Void
     let onRemove: () -> Void

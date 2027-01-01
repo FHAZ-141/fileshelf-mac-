@@ -20,7 +20,9 @@ let package = Package(
                 .linkedFramework("QuickLookThumbnailing"),
                 .linkedFramework("QuickLookUI"),
                 .linkedFramework("ScreenCaptureKit"),
-                .linkedFramework("UniformTypeIdentifiers")
+                .linkedFramework("ServiceManagement"),
+                .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("Vision")
             ]
         )
     ]

@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 
 enum ShakeSensitivityPreset: String, CaseIterable, Identifiable {
     case high
@@ -86,6 +87,9 @@ final class SettingsStore: ObservableObject {
         static let toggleShelfHotKey = "fileshelf.hotKey.toggleShelf"
         static let screenshotHotKey = "fileshelf.hotKey.screenshot"
         static let clipboardHotKey = "fileshelf.hotKey.importClipboard"
+        static let watchDownloads = "fileshelf.watchDownloads"
+        static let watchDesktop = "fileshelf.watchDesktop"
+        static let customWatchedFolders = "fileshelf.customWatchedFolders"
     }
 
     private let defaults: UserDefaults
@@ -143,10 +147,30 @@ final class SettingsStore: ObservableObject {
         didSet { saveHotKey(clipboardHotKey, forKey: Keys.clipboardHotKey); onHotKeysChanged?() }
     }
 
+    @Published var watchDownloads: Bool {
+        didSet { defaults.set(watchDownloads, forKey: Keys.watchDownloads); onWatchedFoldersChanged?() }
+    }
+    @Published var watchDesktop: Bool {
+        didSet { defaults.set(watchDesktop, forKey: Keys.watchDesktop); onWatchedFoldersChanged?() }
+    }
+    @Published var customWatchedFolders: [String] {
+        didSet { defaults.set(customWatchedFolders, forKey: Keys.customWatchedFolders); onWatchedFoldersChanged?() }
+    }
+
+    @Published var launchAtLogin: Bool = false {
+        didSet {
+            guard !isSyncingLoginItem else { return }
+            applyLaunchAtLogin(launchAtLogin)
+        }
+    }
+
     @Published var hotKeyResults: [HotKeyAction: HotKeyRegistrationResult] = [:]
+
+    private var isSyncingLoginItem = false
 
     var onChanged: (() -> Void)?
     var onHotKeysChanged: (() -> Void)?
+    var onWatchedFoldersChanged: (() -> Void)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -172,6 +196,46 @@ final class SettingsStore: ObservableObject {
         self.toggleShelfHotKey = Self.loadHotKey(defaults: defaults, key: Keys.toggleShelfHotKey) ?? .defaultToggleShelf
         self.screenshotHotKey = Self.loadHotKey(defaults: defaults, key: Keys.screenshotHotKey) ?? .defaultScreenshot
         self.clipboardHotKey = Self.loadHotKey(defaults: defaults, key: Keys.clipboardHotKey) ?? .defaultImportClipboard
+
+        self.watchDownloads = defaults.object(forKey: Keys.watchDownloads) as? Bool ?? false
+        self.watchDesktop = defaults.object(forKey: Keys.watchDesktop) as? Bool ?? false
+        self.customWatchedFolders = defaults.stringArray(forKey: Keys.customWatchedFolders) ?? []
+
+        self.isSyncingLoginItem = true
+        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        self.isSyncingLoginItem = false
+    }
+
+    var activeWatchedFolderPaths: [String] {
+        var paths: [String] = []
+        if watchDownloads { paths.append("~/Downloads") }
+        if watchDesktop { paths.append("~/Desktop") }
+        paths.append(contentsOf: customWatchedFolders)
+        return paths
+    }
+
+    func addCustomWatchedFolder(_ path: String) {
+        guard !customWatchedFolders.contains(path) else { return }
+        customWatchedFolders.append(path)
+    }
+
+    func removeCustomWatchedFolder(_ path: String) {
+        customWatchedFolders.removeAll { $0 == path }
+    }
+
+    private func applyLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Revert UI toggle if system registration failed (e.g. non-bundled debug run).
+            isSyncingLoginItem = true
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            isSyncingLoginItem = false
+        }
     }
 
     var allHotKeyBindings: [HotKeyAction: HotKeyBinding] {

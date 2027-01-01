@@ -2,11 +2,18 @@ import AppKit
 import QuickLookUI
 import SwiftUI
 
+enum ShelfDockEdge {
+    case left
+    case right
+}
+
 @MainActor
 final class ShelfPanel: NSPanel {
-    private static let compactSize = NSSize(width: 232, height: 210)
-    private static let expandedSize = NSSize(width: 368, height: 320)
+    private static let compactSize = NSSize(width: 236, height: 210)
+    private static let expandedSize = NSSize(width: 376, height: 332)
+    private static let dockedSize = NSSize(width: 14, height: 108)
     private static let screenEdgeMargin: CGFloat = 12
+    private static let autoDockSnapThreshold: CGFloat = 8
     private static let cornerRadius: CGFloat = 18
 
     let store: ShelfStore
@@ -15,6 +22,9 @@ final class ShelfPanel: NSPanel {
     private let dragView: ShelfDragView
     private var hostingView: NSHostingView<ShelfContentView>?
     private var isPointerInside = false
+    private var pendingHideWorkItem: DispatchWorkItem?
+    private var openedByDragGesture = false
+    private var dockedEdge: ShelfDockEdge?
 
     var autoHideWhenEmpty: Bool = true {
         didSet {
@@ -30,13 +40,12 @@ final class ShelfPanel: NSPanel {
         }
     }
 
-    private var pendingHideWorkItem: DispatchWorkItem?
-    private var openedByDragGesture = false
-
     init(
         store: ShelfStore,
+        onPinImage: @escaping (URL) -> Void,
         onCaptureScreenshot: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
+        onCheckForUpdates: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.store = store
@@ -66,18 +75,21 @@ final class ShelfPanel: NSPanel {
         containerView.onHoverChanged = { [weak self] inside in
             self?.handleHoverChanged(inside)
         }
+        containerView.onDockedTap = { [weak self] in
+            self?.undock(animated: true)
+        }
 
         dragView.translatesAutoresizingMaskIntoConstraints = false
         dragView.onDragOutCompleted = { [weak self] succeeded in
             guard let self else { return }
-            if succeeded && self.store.isEmpty && self.autoHideWhenEmpty && !self.store.isPinned {
-                // Task complete: last item dragged out -> smoothly dismiss.
+            if succeeded && self.store.isEmpty && self.autoHideWhenEmpty && !self.store.isPinned && self.dockedEdge == nil {
                 self.scheduleHide(after: 0.4)
             }
         }
 
         store.onLayoutSizeNeedsUpdate = { [weak self] in
-            self?.updateLayoutSize(animated: true)
+            guard let self, self.dockedEdge == nil else { return }
+            self.updateLayoutSize(animated: true)
         }
 
         let rootView = ShelfContentView(
@@ -89,11 +101,19 @@ final class ShelfPanel: NSPanel {
                 guard let self else { return }
                 self.quickLookController.preview(items: items, from: self)
             },
+            onPinImage: onPinImage,
+            onDockToEdge: { [weak self] in
+                self?.dockToNearestEdge(animated: true)
+            },
+            onUndock: { [weak self] in
+                self?.undock(animated: true)
+            },
             onCaptureScreenshot: onCaptureScreenshot,
             onImportClipboard: { [weak self] in
                 self?.store.importFromPasteboard(.general)
             },
             onOpenSettings: onOpenSettings,
+            onCheckForUpdates: onCheckForUpdates,
             onClose: { [weak self] in
                 self?.hideShelf()
             },
@@ -130,6 +150,11 @@ final class ShelfPanel: NSPanel {
         super.keyDown(with: event)
     }
 
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        checkAutoDockAfterMove()
+    }
+
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
         true
     }
@@ -148,8 +173,10 @@ final class ShelfPanel: NSPanel {
         }
     }
 
+    // MARK: - Show / Hide / Dock
+
     func toggleNearCursor() {
-        if isVisible {
+        if isVisible && dockedEdge == nil {
             hideShelf()
         } else {
             showNearCursor()
@@ -157,7 +184,7 @@ final class ShelfPanel: NSPanel {
     }
 
     func toggleBelowStatusItem(anchorRect: NSRect) {
-        if isVisible {
+        if isVisible && dockedEdge == nil {
             hideShelf()
         } else {
             showBelowStatusItem(anchorRect: anchorRect)
@@ -165,6 +192,9 @@ final class ShelfPanel: NSPanel {
     }
 
     func showBelowStatusItem(anchorRect: NSRect) {
+        dockedEdge = nil
+        store.isDockedToEdge = false
+        containerView.isDockedMode = false
         openedByDragGesture = false
         cancelPendingHide()
         store.refreshAvailability()
@@ -191,6 +221,9 @@ final class ShelfPanel: NSPanel {
     }
 
     func showNearCursor(triggeredByDrag: Bool = false) {
+        dockedEdge = nil
+        store.isDockedToEdge = false
+        containerView.isDockedMode = false
         openedByDragGesture = triggeredByDrag
         cancelPendingHide()
         store.refreshAvailability()
@@ -216,26 +249,108 @@ final class ShelfPanel: NSPanel {
         orderFrontRegardless()
     }
 
-    /// Called when a shake/edge-triggered OS drag ends (`leftMouseUp`).
-    /// If the user abandoned the drag without dropping anything onto the shelf, auto-hide cleanly.
+    func dockToNearestEdge(animated: Bool) {
+        guard let activeScreen = screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let sf = activeScreen.frame
+        let edge: ShelfDockEdge = (frame.midX < sf.midX) ? .left : .right
+        dock(to: edge, on: activeScreen, animated: animated)
+    }
+
+    private func dock(to edge: ShelfDockEdge, on targetScreen: NSScreen, animated: Bool) {
+        cancelPendingHide()
+        dockedEdge = edge
+        store.isDockedToEdge = true
+        containerView.isDockedMode = true
+
+        let sf = targetScreen.frame
+        let vf = targetScreen.visibleFrame
+        let targetSize = Self.dockedSize
+        let x: CGFloat = (edge == .left) ? sf.minX : (sf.maxX - targetSize.width)
+        let clampedY = min(
+            max(frame.midY - targetSize.height / 2, vf.minY + 40),
+            vf.maxY - targetSize.height - 40
+        )
+        let targetFrame = NSRect(origin: NSPoint(x: x, y: clampedY), size: targetSize)
+
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                animator().setFrame(targetFrame, display: true)
+            }
+        } else {
+            setFrame(targetFrame, display: true)
+        }
+    }
+
+    func undock(animated: Bool) {
+        guard let edge = dockedEdge else { return }
+        dockedEdge = nil
+        store.isDockedToEdge = false
+        containerView.isDockedMode = false
+        store.refreshAvailability()
+
+        let activeScreen = screen ?? NSScreen.main ?? NSScreen.screens.first
+        let targetSize = store.prefersCompactLayout ? Self.compactSize : Self.expandedSize
+        var origin: NSPoint
+        if let vf = activeScreen?.visibleFrame {
+            let x: CGFloat = (edge == .left)
+                ? (vf.minX + Self.screenEdgeMargin)
+                : (vf.maxX - targetSize.width - Self.screenEdgeMargin)
+            let y = min(
+                max(frame.midY - targetSize.height / 2, vf.minY + Self.screenEdgeMargin),
+                vf.maxY - targetSize.height - Self.screenEdgeMargin
+            )
+            origin = NSPoint(x: x, y: y)
+        } else {
+            origin = frame.origin
+        }
+
+        let targetFrame = NSRect(origin: origin, size: targetSize)
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animator().setFrame(targetFrame, display: true)
+            }
+        } else {
+            setFrame(targetFrame, display: true)
+        }
+        orderFrontRegardless()
+    }
+
     func handleTriggeredDragEnded() {
-        guard isVisible, openedByDragGesture, !store.isPinned else { return }
+        guard isVisible, openedByDragGesture, !store.isPinned, dockedEdge == nil else { return }
         scheduleHide(after: 0.8)
     }
 
     func hideShelf() {
+        dockedEdge = nil
+        store.isDockedToEdge = false
+        containerView.isDockedMode = false
         openedByDragGesture = false
         cancelPendingHide()
         orderOut(nil)
     }
 
+    private func checkAutoDockAfterMove() {
+        guard isVisible, dockedEdge == nil, let activeScreen = screen ?? NSScreen.main else { return }
+        let sf = activeScreen.frame
+        if frame.minX <= sf.minX + Self.autoDockSnapThreshold {
+            dock(to: .left, on: activeScreen, animated: true)
+        } else if frame.maxX >= sf.maxX - Self.autoDockSnapThreshold {
+            dock(to: .right, on: activeScreen, animated: true)
+        }
+    }
+
     private func updateLayoutSize(animated: Bool) {
+        guard dockedEdge == nil else { return }
         let targetSize = store.prefersCompactLayout ? Self.compactSize : Self.expandedSize
         guard abs(frame.width - targetSize.width) > 1 || abs(frame.height - targetSize.height) > 1 else {
             return
         }
 
-        // Keep top-right corner anchored so the `•••` and `×` buttons stay under the pointer/finger.
+        // Keep top-right corner anchored so the top-bar buttons stay under pointer/finger.
         let newOriginX = frame.maxX - targetSize.width
         let newOriginY = frame.maxY - targetSize.height
         var newOrigin = NSPoint(x: newOriginX, y: newOriginY)
@@ -275,6 +390,10 @@ final class ShelfPanel: NSPanel {
     private func handleHoverChanged(_ inside: Bool) {
         isPointerInside = inside
         if inside {
+            if dockedEdge != nil {
+                undock(animated: true)
+                return
+            }
             store.refreshAvailability()
             cancelPendingHide()
         }
@@ -283,7 +402,7 @@ final class ShelfPanel: NSPanel {
     private func scheduleHide(after delay: TimeInterval) {
         cancelPendingHide()
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, self.isVisible, self.store.isEmpty, !self.store.isPinned else { return }
+            guard let self, self.isVisible, self.store.isEmpty, !self.store.isPinned, self.dockedEdge == nil else { return }
             self.hideShelf()
         }
         pendingHideWorkItem = workItem
@@ -302,7 +421,9 @@ private final class ShelfBackdropView: NSView {
     private let fallbackView: NSView
     private var trackingAreaRef: NSTrackingArea?
 
+    var isDockedMode: Bool = false
     var onHoverChanged: ((Bool) -> Void)?
+    var onDockedTap: (() -> Void)?
 
     init(frame: NSRect, cornerRadius: CGFloat) {
         self.effectView = NSVisualEffectView(frame: frame)
@@ -370,5 +491,13 @@ private final class ShelfBackdropView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         onHoverChanged?(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isDockedMode {
+            onDockedTap?()
+            return
+        }
+        super.mouseDown(with: event)
     }
 }

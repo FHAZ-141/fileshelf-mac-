@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import QuickLookUI
 import UniformTypeIdentifiers
+import Vision
 
 enum ImageActionKind: Sendable {
     case convertToJPEG
@@ -206,6 +207,48 @@ enum FileActions {
                 for (url, name) in outputs {
                     store.addCachedFile(at: url, suggestedName: name, intoBatchGroupID: batchID)
                 }
+            }
+        }
+    }
+
+    static func recognizeText(from items: [ShelfItem], store: ShelfStore) {
+        let imageURLs = items.compactMap { isImageItem($0) ? $0.fileURL : nil }
+        guard !imageURLs.isEmpty else { return }
+        recognizeText(fromURLs: imageURLs, store: store)
+    }
+
+    static func recognizeText(fromURLs urls: [URL], store: ShelfStore) {
+        guard !urls.isEmpty else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var allChunks: [String] = []
+
+            for url in urls {
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+                request.usesLanguageCorrection = true
+
+                let handler = VNImageRequestHandler(url: url, options: [:])
+                do {
+                    try handler.perform([request])
+                    let lines = (request.results ?? []).compactMap { observation in
+                        observation.topCandidates(1).first?.string
+                    }
+                    if !lines.isEmpty {
+                        allChunks.append(lines.joined(separator: "\n"))
+                    }
+                } catch {}
+            }
+
+            let combined = allChunks.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !combined.isEmpty else { return }
+
+            Task { @MainActor in
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(combined, forType: .string)
+                store.addPlainText(combined)
             }
         }
     }
