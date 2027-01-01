@@ -16,48 +16,45 @@ struct ShelfContentView: View {
     let onClose: () -> Void
     let onQuit: () -> Void
 
-    private var usesModularClearGlass: Bool {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            return store.materialStyle == .clearGlass
-        }
-        #endif
-        return false
-    }
-
     var body: some View {
         Group {
             if store.isDockedToEdge {
                 dockedBreathingTab
-            } else if store.isEmpty {
-                VStack(spacing: 8) {
-                    liquidHeader
-                    emptyStateView
-                }
-                .modifier(ClearGlassCardModifier(enabled: usesModularClearGlass, cornerRadius: 24))
-                .padding(usesModularClearGlass ? 6 : 0)
             } else {
-                HStack(spacing: 10) {
-                    VStack(spacing: 6) {
-                        liquidHeader
-                        groupListIsland
-                    }
-                    .modifier(ClearGlassCardModifier(enabled: usesModularClearGlass, cornerRadius: 22))
+                VStack(spacing: 6) {
+                    headerBar
 
-                    rightActionIsland
+                    if store.isEmpty {
+                        emptyStateView
+                    } else {
+                        HStack(alignment: .top, spacing: 10) {
+                            groupListView
+                            rightActionRail
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                    }
                 }
-                .padding(usesModularClearGlass ? 6 : 10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(
+            // Lightweight specular glass rim (0 GPU blur passes, crisp on any wallpaper).
             RoundedRectangle(
-                cornerRadius: store.isDockedToEdge ? 7 : 24,
+                cornerRadius: store.isDockedToEdge ? 7 : 20,
                 style: .continuous
             )
             .strokeBorder(
-                store.isDragTargeted ? Color.accentColor : Color.clear,
-                lineWidth: store.isDragTargeted ? 2.5 : 0
+                store.isDragTargeted
+                    ? AnyShapeStyle(Color.accentColor)
+                    : AnyShapeStyle(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    ),
+                lineWidth: store.isDragTargeted ? 2.5 : 0.9
             )
             .animation(.easeInOut(duration: 0.14), value: store.isDragTargeted)
             .allowsHitTesting(false)
@@ -70,7 +67,7 @@ struct ShelfContentView: View {
         Button(action: onUndock) {
             VStack(spacing: 6) {
                 Capsule()
-                    .fill(store.isEmpty ? Color.primary.opacity(0.42) : Color.accentColor)
+                    .fill(store.isEmpty ? Color.primary.opacity(0.45) : Color.accentColor)
                     .frame(width: 4, height: 38)
                 if store.totalItemCount > 0 {
                     Circle()
@@ -85,9 +82,9 @@ struct ShelfContentView: View {
         .help("悬停或点击展开 FileShelf")
     }
 
-    // MARK: - Liquid Glass Header (Zero Dividers, Concentric Pills)
+    // MARK: - Header Bar
 
-    private var liquidHeader: some View {
+    private var headerBar: some View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "tray.and.arrow.down.fill")
@@ -101,7 +98,7 @@ struct ShelfContentView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 1.5)
-                        .background(Color.accentColor.opacity(0.88), in: Capsule())
+                        .background(Color.accentColor, in: Capsule())
                 }
             }
 
@@ -119,7 +116,7 @@ struct ShelfContentView: View {
                 headerCircleButton(
                     icon: "sidebar.right",
                     active: false,
-                    help: "停靠折叠到屏边（拖到屏边也会自动吸附）",
+                    help: "停靠折叠到屏边",
                     action: onDockToEdge
                 )
 
@@ -188,8 +185,8 @@ struct ShelfContentView: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .frame(width: 23, height: 23)
+                        .background(Color.primary.opacity(0.09), in: Circle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -205,7 +202,7 @@ struct ShelfContentView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, 12)
+        .padding(.top, 11)
         .padding(.bottom, 2)
     }
 
@@ -217,11 +214,11 @@ struct ShelfContentView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(active ? Color.accentColor : Color.secondary)
-                .frame(width: 24, height: 24)
+                .frame(width: 23, height: 23)
                 .background(
-                    active ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.08),
+                    active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.09),
                     in: Circle()
                 )
         }
@@ -229,26 +226,26 @@ struct ShelfContentView: View {
         .help(help)
     }
 
-    // MARK: - Empty State (Concentric Glass Drop Zone)
+    // MARK: - Empty State
 
     private var emptyStateView: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 8) {
+        VStack(spacing: 10) {
+            VStack(spacing: 7) {
                 Image(systemName: store.isDragTargeted ? "arrow.down.circle.fill" : "plus.square.dashed")
-                    .font(.system(size: 28, weight: .light))
+                    .font(.system(size: 26, weight: .light))
                     .foregroundStyle(store.isDragTargeted ? Color.accentColor : Color.primary.opacity(0.75))
                     .scaleEffect(store.isDragTargeted ? 1.1 : 1.0)
                     .animation(.easeOut(duration: 0.14), value: store.isDragTargeted)
 
                 Text(store.isDragTargeted ? "松开暂存" : "拖入文件、图片或文本")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Color.primary.opacity(0.82))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.primary.opacity(0.80))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        store.isDragTargeted ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.22),
+                        store.isDragTargeted ? Color.accentColor : Color.primary.opacity(0.16),
                         style: StrokeStyle(lineWidth: 1, dash: [5, 4])
                     )
             )
@@ -259,8 +256,7 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.10), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5))
+                        .background(Color.primary.opacity(0.10), in: Capsule())
                 }
                 .buttonStyle(.plain)
 
@@ -269,8 +265,7 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.10), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.5))
+                        .background(Color.primary.opacity(0.10), in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -280,9 +275,9 @@ struct ShelfContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Left File List (Crystal-Clear Over Native Liquid Glass)
+    // MARK: - Left File List
 
-    private var groupListIsland: some View {
+    private var groupListView: some View {
         ScrollView {
             LazyVStack(spacing: 6) {
                 ForEach(store.groups) { group in
@@ -296,117 +291,118 @@ struct ShelfContentView: View {
                     )
                 }
             }
-            .padding(4)
+            .padding(.vertical, 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Right Action Floating Island (Concentric Pills)
+    // MARK: - Auto-Compacting Right Action Rail (Zero Empty Gaps!)
 
-    private var rightActionIsland: some View {
+    private var rightActionRail: some View {
         let allItems = store.allItems
         let hasFiles = allItems.contains { !$0.isMissing && $0.fileURL != nil }
         let imageItems = allItems.filter { FileActions.isImageItem($0) }
         let hasImages = !imageItems.isEmpty
 
         return VStack(spacing: 5) {
-            railButton(icon: "eye", label: "预览", help: "快速预览 (空格)", enabled: hasFiles) {
-                onQuickLook(allItems)
-            }
-
-            railButton(icon: "text.viewfinder", label: "OCR", help: "识别图片文字（自动复制并入架）", enabled: hasImages) {
-                FileActions.recognizeText(from: imageItems, store: store)
-            }
-
-            railButton(icon: "pin.square", label: "贴图", help: "钉在桌面悬浮对照（滚轮缩放）", enabled: hasImages) {
-                if let url = imageItems.first?.fileURL {
-                    onPinImage(url)
+            if hasFiles {
+                railButton(icon: "eye", label: "预览", help: "快速预览 (空格)") {
+                    onQuickLook(allItems)
                 }
             }
 
-            Spacer()
-                .frame(height: 3)
+            if hasImages {
+                railButton(icon: "text.viewfinder", label: "OCR", help: "识别图片文字（自动复制并入架）") {
+                    FileActions.recognizeText(from: imageItems, store: store)
+                }
 
-            railButton(icon: "doc.zipper", label: "打包", help: "一键打包为 ZIP", enabled: hasFiles) {
-                FileActions.createZipArchive(items: allItems, store: store)
-            }
-
-            railButton(icon: "paperplane", label: "隔空", help: "通过 AirDrop 分享", enabled: hasFiles) {
-                FileActions.shareViaAirDrop(items: allItems)
-            }
-
-            Menu {
-                if let firstImgURL = imageItems.first?.fileURL {
-                    Button {
-                        onAnnotateImage(firstImgURL)
-                    } label: {
-                        Label("标注图片（红框 / 箭头 / 马赛克）", systemImage: "pencil.tip.crop.circle")
-                    }
-                    Divider()
-                }
-                Button("转为 JPEG（压缩体积）") {
-                    FileActions.processImages(items: imageItems, action: .convertToJPEG, store: store)
-                }
-                Button("转为 PNG") {
-                    FileActions.processImages(items: imageItems, action: .convertToPNG, store: store)
-                }
-                Button("尺寸缩小 50%") {
-                    FileActions.processImages(items: imageItems, action: .resizeHalf, store: store)
-                }
-                Button("清除 EXIF 隐私信息") {
-                    FileActions.stripEXIF(items: imageItems, store: store)
-                }
-                if imageItems.count >= 2 {
-                    Divider()
-                    Button("多图合并为 PDF (\(imageItems.count) 张)") {
-                        FileActions.mergeImagesToPDF(items: imageItems, store: store)
-                    }
-                    Button("多图纵向拼成长图 (\(imageItems.count) 张)") {
-                        FileActions.stitchImagesVertically(items: imageItems, store: store)
+                railButton(icon: "pin.square", label: "贴图", help: "钉在桌面悬浮对照（滚轮缩放）") {
+                    if let url = imageItems.first?.fileURL {
+                        onPinImage(url)
                     }
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .frame(width: 14)
-                    Text("图片")
-                        .font(.system(size: 11, weight: .medium))
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .opacity(0.6)
+
+                Menu {
+                    if let firstImgURL = imageItems.first?.fileURL {
+                        Button {
+                            onAnnotateImage(firstImgURL)
+                        } label: {
+                            Label("标注图片（红框 / 箭头 / 马赛克）", systemImage: "pencil.tip.crop.circle")
+                        }
+                        Divider()
+                    }
+                    Button("转为 JPEG（压缩体积）") {
+                        FileActions.processImages(items: imageItems, action: .convertToJPEG, store: store)
+                    }
+                    Button("转为 PNG") {
+                        FileActions.processImages(items: imageItems, action: .convertToPNG, store: store)
+                    }
+                    Button("尺寸缩小 50%") {
+                        FileActions.processImages(items: imageItems, action: .resizeHalf, store: store)
+                    }
+                    Button("清除 EXIF 隐私信息") {
+                        FileActions.stripEXIF(items: imageItems, store: store)
+                    }
+                    if imageItems.count >= 2 {
+                        Divider()
+                        Button("多图合并为 PDF (\(imageItems.count) 张)") {
+                            FileActions.mergeImagesToPDF(items: imageItems, store: store)
+                        }
+                        Button("多图纵向拼成长图 (\(imageItems.count) 张)") {
+                            FileActions.stitchImagesVertically(items: imageItems, store: store)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .frame(width: 14)
+                        Text("图片")
+                            .font(.system(size: 11, weight: .medium))
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                            .opacity(0.65)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 9)
+                    .frame(height: 27)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.primary.opacity(0.10), in: Capsule())
                 }
-                .foregroundStyle(hasImages ? .primary : .tertiary)
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .frame(maxWidth: .infinity)
-                .modifier(ClearGlassCapsuleModifier(enabled: usesModularClearGlass, active: hasImages))
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .help("图片标注 / 转格式 / 去 EXIF / 拼图合 PDF")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .disabled(!hasImages)
-            .help("图片标注 / 转格式 / 去 EXIF / 拼图合 PDF")
+
+            if hasFiles {
+                railButton(icon: "doc.zipper", label: "打包", help: "一键打包为 ZIP") {
+                    FileActions.createZipArchive(items: allItems, store: store)
+                }
+
+                railButton(icon: "paperplane", label: "隔空", help: "通过 AirDrop 分享") {
+                    FileActions.shareViaAirDrop(items: allItems)
+                }
+            }
 
             Spacer(minLength: 2)
 
-            railButton(icon: "doc.on.clipboard", label: "复制", help: "复制全部到剪贴板", enabled: !allItems.isEmpty) {
+            railButton(icon: "doc.on.clipboard", label: "复制", help: "复制全部到剪贴板") {
                 FileActions.copyToClipboard(items: allItems)
             }
 
-            railButton(icon: "trash", label: "清空", help: "清空全部", enabled: !allItems.isEmpty, isDestructive: true) {
+            railButton(icon: "trash", label: "清空", help: "清空全部", isDestructive: true) {
                 store.clearAll()
             }
         }
-        .padding(.vertical, usesModularClearGlass ? 2 : 4)
-        .frame(width: 90)
+        .padding(.vertical, 2)
+        .frame(width: 86)
     }
 
     private func railButton(
         icon: String,
         label: String,
         help: String,
-        enabled: Bool,
         isDestructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -419,23 +415,21 @@ struct ShelfContentView: View {
                     .font(.system(size: 11, weight: .medium))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(
-                !enabled
-                    ? Color.secondary.opacity(0.32)
-                    : (isDestructive ? Color.red.opacity(0.92) : Color.primary)
-            )
-            .padding(.horizontal, 10)
-            .frame(height: 32)
+            .foregroundStyle(isDestructive ? Color.red.opacity(0.92) : Color.primary)
+            .padding(.horizontal, 9)
+            .frame(height: 27)
             .frame(maxWidth: .infinity)
-            .modifier(ClearGlassCapsuleModifier(enabled: usesModularClearGlass, active: enabled))
+            .background(
+                isDestructive ? Color.red.opacity(0.14) : Color.primary.opacity(0.10),
+                in: Capsule()
+            )
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
         .help(help)
     }
 }
 
-// MARK: - Group Row (Concentric Floating Card)
+// MARK: - Group Row
 
 private struct ShelfGroupRow: View {
     let group: ShelfGroup
@@ -463,7 +457,7 @@ private struct ShelfGroupRow: View {
                             .aspectRatio(contentMode: .fit)
                             .frame(width: 36, height: 36)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                            .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
                             .opacity(first.isMissing ? 0.45 : 1.0)
                     }
 
@@ -487,7 +481,7 @@ private struct ShelfGroupRow: View {
                 .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.primary.opacity(isHovered ? 0.11 : 0.055))
+                        .fill(Color.primary.opacity(isHovered ? 0.14 : 0.08))
                 )
                 .overlay(
                     AppKitDragBridge(
@@ -509,7 +503,7 @@ private struct ShelfGroupRow: View {
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 22, height: 22)
-                                .background(Color.primary.opacity(0.08), in: Circle())
+                                .background(Color.primary.opacity(0.10), in: Circle())
                         }
                         .buttonStyle(.plain)
                         .help(group.isExpanded ? "收起明细" : "展开明细")
@@ -526,7 +520,7 @@ private struct ShelfGroupRow: View {
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
                             .frame(width: 22, height: 22)
-                            .background(Color.primary.opacity(0.08), in: Circle())
+                            .background(Color.primary.opacity(0.10), in: Circle())
                     }
                     .buttonStyle(.plain)
                     .help("移除")
@@ -670,7 +664,7 @@ private struct ShelfGroupRow: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 22, height: 22)
-                .background(Color.primary.opacity(0.08), in: Circle())
+                .background(Color.primary.opacity(0.10), in: Circle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -718,7 +712,7 @@ private struct ExpandedSubItemRow: View {
             .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(isHovered ? 0.09 : 0.04))
+                    .fill(Color.primary.opacity(isHovered ? 0.12 : 0.06))
             )
             .overlay(
                 AppKitDragBridge(
@@ -778,7 +772,7 @@ private struct StackedThumbnailView: View {
                         .padding(size * 0.06)
                         .background(
                             RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.88))
+                                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.90))
                                 .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
                         )
                         .rotationEffect(.degrees(angle))
@@ -849,51 +843,5 @@ private final class DragCatcherView: NSView {
     override func mouseUp(with event: NSEvent) {
         mouseDownEvent = nil
         didStartDrag = false
-    }
-}
-
-// MARK: - Native SwiftUI Liquid Glass Modifiers (Control Center Style)
-
-private struct ClearGlassCardModifier: ViewModifier {
-    let enabled: Bool
-    let cornerRadius: CGFloat
-
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if enabled, #available(macOS 26.0, *) {
-            content
-                .glassEffect(.clear, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
-private struct ClearGlassCapsuleModifier: ViewModifier {
-    let enabled: Bool
-    let active: Bool
-
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if enabled, #available(macOS 26.0, *) {
-            content
-                .glassEffect(active ? .clear.interactive() : .clear, in: .capsule)
-        } else {
-            content
-                .background(
-                    Color.primary.opacity(active ? 0.08 : 0.03),
-                    in: Capsule()
-                )
-        }
-        #else
-        content
-            .background(
-                Color.primary.opacity(active ? 0.08 : 0.03),
-                in: Capsule()
-            )
-        #endif
     }
 }

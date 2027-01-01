@@ -600,7 +600,7 @@ private final class ScreenshotBarPanel: NSPanel {
         let glassBackdrop = LiquidGlassBackdropView(
             frame: rect,
             cornerRadius: 28,
-            style: .clearGlass
+            style: .crispGlass
         )
         glassBackdrop.setHostedView(hosting)
         contentView = glassBackdrop

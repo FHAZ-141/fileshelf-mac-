@@ -9,12 +9,14 @@ enum ShelfDockEdge {
 
 @MainActor
 final class ShelfPanel: NSPanel {
-    private static let compactSize = NSSize(width: 248, height: 222)
-    private static let expandedSize = NSSize(width: 436, height: 376)
+    private static let emptySize = NSSize(width: 244, height: 206)
+    private static let activeWidth: CGFloat = 408
+    private static let minActiveHeight: CGFloat = 176
+    private static let maxActiveHeight: CGFloat = 376
     private static let dockedSize = NSSize(width: 14, height: 108)
     private static let screenEdgeMargin: CGFloat = 12
     private static let autoDockSnapThreshold: CGFloat = 8
-    private static let expandedCornerRadius: CGFloat = 24
+    private static let expandedCornerRadius: CGFloat = 20
     private static let dockedCornerRadius: CGFloat = 7
 
     let store: ShelfStore
@@ -44,7 +46,7 @@ final class ShelfPanel: NSPanel {
         }
     }
 
-    var materialStyle: ShelfMaterialStyle = .clearGlass {
+    var materialStyle: ShelfMaterialStyle = .crispGlass {
         didSet {
             guard materialStyle != oldValue else { return }
             applyContentSurface(cornerRadius: dockedEdge == nil ? Self.expandedCornerRadius : Self.dockedCornerRadius)
@@ -61,7 +63,7 @@ final class ShelfPanel: NSPanel {
         onQuit: @escaping () -> Void
     ) {
         self.store = store
-        let initialRect = NSRect(origin: .zero, size: Self.compactSize)
+        let initialRect = NSRect(origin: .zero, size: Self.emptySize)
         self.dragView = ShelfDragView(frame: initialRect, store: store)
         self.trackingView = ShelfTrackingHostView(frame: initialRect)
 
@@ -151,39 +153,21 @@ final class ShelfPanel: NSPanel {
 
     private func applyContentSurface(cornerRadius: CGFloat) {
         let boundsRect = NSRect(origin: .zero, size: frame.size)
+        hasShadow = true
 
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *), materialStyle == .clearGlass && dockedEdge == nil {
-            // Control Center–style transparent canvas: individual SwiftUI `.glassEffect(.clear)`
-            // cards and capsule buttons float directly over the desktop with true crystal refraction.
-            if let glass = directGlassViewStorage as? NSGlassEffectView {
-                glass.contentView = nil
-            }
-            trackingView.removeFromSuperview()
-            trackingView.frame = boundsRect
-            if contentView !== trackingView {
-                contentView = trackingView
-            }
-            hasShadow = false
-            return
-        }
-        hasShadow = true
-        if #available(macOS 26.0, *), materialStyle != .solidDark {
+        if #available(macOS 26.0, *), materialStyle == .systemGlass {
             let glass: NSGlassEffectView
             if let existing = directGlassViewStorage as? NSGlassEffectView {
                 glass = existing
             } else {
                 glass = NSGlassEffectView(frame: boundsRect)
                 glass.tintColor = nil
-                if #available(macOS 27.0, *) {
-                    glass.effectIsInteractive = true
-                }
+                glass.style = .clear
                 directGlassViewStorage = glass
             }
             glass.frame = boundsRect
             glass.cornerRadius = cornerRadius
-            glass.style = (materialStyle == .regularGlass) ? .regular : .clear
-
             if glass.contentView !== trackingView || trackingView.superview == nil {
                 glass.contentView = nil
                 trackingView.removeFromSuperview()
@@ -199,14 +183,13 @@ final class ShelfPanel: NSPanel {
         }
         #endif
 
-        if materialStyle == .solidDark {
+        if materialStyle == .pureTranslucent {
+            // Zero blur overhead: pure high-clarity dark translucent glass (instant 144Hz open).
             let solid = solidFallbackView ?? {
                 let v = NSView(frame: boundsRect)
                 v.wantsLayer = true
-                v.layer?.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 0.92).cgColor
+                v.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.78).cgColor
                 v.layer?.masksToBounds = true
-                v.layer?.borderWidth = 0.75
-                v.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
                 self.solidFallbackView = v
                 return v
             }()
@@ -221,6 +204,7 @@ final class ShelfPanel: NSPanel {
                 contentView = solid
             }
         } else {
+            // Default: single lightweight NSVisualEffectView (.hudWindow) — crisp contrast, 0 lag.
             let fx = legacyEffectView ?? {
                 let v = NSVisualEffectView(frame: boundsRect)
                 v.material = .hudWindow
@@ -448,7 +432,7 @@ final class ShelfPanel: NSPanel {
         store.refreshAvailability()
 
         let activeScreen = screen ?? NSScreen.main ?? NSScreen.screens.first
-        let targetSize = store.prefersCompactLayout ? Self.compactSize : Self.expandedSize
+        let targetSize = desiredPanelSize()
         var origin: NSPoint
         if let vf = activeScreen?.visibleFrame {
             let x: CGFloat = (edge == .left)
@@ -504,9 +488,38 @@ final class ShelfPanel: NSPanel {
         }
     }
 
+    private func desiredPanelSize() -> NSSize {
+        if store.isEmpty {
+            return Self.emptySize
+        }
+
+        // Compute tight height from BOTH left rows and right visible actions so there is zero empty fog!
+        let allItems = store.allItems
+        let hasFiles = allItems.contains { !$0.isMissing && $0.fileURL != nil }
+        let hasImages = allItems.contains { FileActions.isImageItem($0) }
+
+        var rightButtonCount = 2 // 复制 + 清空
+        if hasFiles { rightButtonCount += 3 } // 预览 + 打包 + 隔空
+        if hasImages { rightButtonCount += 3 } // OCR + 贴图 + 图片
+        let rightContentHeight = CGFloat(rightButtonCount) * 32.0 + 20.0
+
+        var leftContentHeight: CGFloat = 16
+        for group in store.groups {
+            leftContentHeight += 58
+            if group.isExpanded && group.isStack {
+                leftContentHeight += CGFloat(group.items.count) * 34
+            }
+        }
+
+        let headerHeight: CGFloat = 46
+        let idealHeight = headerHeight + max(leftContentHeight, rightContentHeight)
+        let clampedHeight = min(max(idealHeight, Self.minActiveHeight), Self.maxActiveHeight)
+        return NSSize(width: Self.activeWidth, height: clampedHeight)
+    }
+
     private func updateLayoutSize(animated: Bool) {
         guard dockedEdge == nil, !isHidingAfterEmptied else { return }
-        let targetSize = store.prefersCompactLayout ? Self.compactSize : Self.expandedSize
+        let targetSize = desiredPanelSize()
         guard abs(frame.width - targetSize.width) > 1 || abs(frame.height - targetSize.height) > 1 else {
             return
         }
@@ -673,11 +686,8 @@ final class LiquidGlassBackdropView: NSView {
             let glass = NSGlassEffectView(frame: frame)
             glass.cornerRadius = cornerRadius
             glass.tintColor = nil
-            glass.style = (style == .regularGlass) ? .regular : .clear
+            glass.style = .clear
             glass.autoresizingMask = [.width, .height]
-            if #available(macOS 27.0, *) {
-                glass.effectIsInteractive = true
-            }
             addSubview(glass)
             glassViewStorage = glass
         }
@@ -719,17 +729,16 @@ final class LiquidGlassBackdropView: NSView {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
             switch materialStyle {
-            case .regularGlass:
-                glass.style = .regular
-                glass.isHidden = false
-                legacyEffectView.isHidden = true
-                solidFallbackView.isHidden = true
-            case .clearGlass:
+            case .systemGlass:
                 glass.style = .clear
                 glass.isHidden = false
                 legacyEffectView.isHidden = true
                 solidFallbackView.isHidden = true
-            case .solidDark:
+            case .crispGlass:
+                glass.isHidden = true
+                legacyEffectView.isHidden = false
+                solidFallbackView.isHidden = true
+            case .pureTranslucent:
                 glass.isHidden = true
                 legacyEffectView.isHidden = true
                 solidFallbackView.isHidden = false
@@ -740,10 +749,10 @@ final class LiquidGlassBackdropView: NSView {
         #endif
 
         switch materialStyle {
-        case .regularGlass, .clearGlass:
+        case .crispGlass, .systemGlass:
             legacyEffectView.isHidden = false
             solidFallbackView.isHidden = true
-        case .solidDark:
+        case .pureTranslucent:
             legacyEffectView.isHidden = true
             solidFallbackView.isHidden = false
         }
@@ -755,9 +764,7 @@ final class LiquidGlassBackdropView: NSView {
 
         #if compiler(>=6.2)
         if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
-            if materialStyle != .solidDark {
-                // Avoid calling removeFromSuperview() if already mounted as glass.contentView,
-                // because NSGlassEffectView.setContentView short-circuits on pointer equality.
+            if materialStyle == .systemGlass {
                 if glass.contentView !== hostedView || hostedView.superview == nil {
                     glass.contentView = nil
                     hostedView.removeFromSuperview()
@@ -772,7 +779,7 @@ final class LiquidGlassBackdropView: NSView {
         }
         #endif
 
-        let targetContainer: NSView = (materialStyle == .solidDark) ? solidFallbackView : legacyEffectView
+        let targetContainer: NSView = (materialStyle == .pureTranslucent) ? solidFallbackView : legacyEffectView
         if hostedView.superview !== targetContainer {
             hostedView.removeFromSuperview()
             hostedView.frame = bounds

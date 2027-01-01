@@ -2,17 +2,17 @@ import Foundation
 import ServiceManagement
 
 enum ShelfMaterialStyle: String, CaseIterable, Identifiable, Sendable {
-    case clearGlass
-    case regularGlass
-    case solidDark
+    case crispGlass
+    case pureTranslucent
+    case systemGlass
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .clearGlass: return "液态通透"
-        case .regularGlass: return "磨砂玻璃"
-        case .solidDark: return "纯色兜底"
+        case .crispGlass: return "轻量玻璃"
+        case .pureTranslucent: return "极速透明"
+        case .systemGlass: return "系统液态"
         }
     }
 }
@@ -203,8 +203,8 @@ final class SettingsStore: ObservableObject {
         self.removeAfterDragOut = defaults.object(forKey: Keys.removeAfterDragOut) as? Bool ?? true
         self.autoHideWhenEmpty = defaults.object(forKey: Keys.autoHideWhenEmpty) as? Bool ?? true
         self.autoHideDelaySeconds = defaults.object(forKey: Keys.autoHideDelaySeconds) as? Double ?? 8.0
-        let rawMaterial = defaults.string(forKey: Keys.materialStyle) ?? ShelfMaterialStyle.clearGlass.rawValue
-        self.materialStyle = ShelfMaterialStyle(rawValue: rawMaterial) ?? .clearGlass
+        let rawMaterial = defaults.string(forKey: Keys.materialStyle) ?? ShelfMaterialStyle.crispGlass.rawValue
+        self.materialStyle = ShelfMaterialStyle(rawValue: rawMaterial) ?? .crispGlass
 
         let rawMode = defaults.string(forKey: Keys.lastScreenshotMode) ?? ScreenshotMode.area.rawValue
         self.lastScreenshotMode = ScreenshotMode(rawValue: rawMode) ?? .area
@@ -304,7 +304,7 @@ final class SettingsStore: ObservableObject {
         removeAfterDragOut = true
         autoHideWhenEmpty = true
         autoHideDelaySeconds = 8
-        materialStyle = .clearGlass
+        materialStyle = .crispGlass
         lastScreenshotMode = .area
         copyScreenshotToClipboard = true
         toggleShelfHotKey = .defaultToggleShelf
