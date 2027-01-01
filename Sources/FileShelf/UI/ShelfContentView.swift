@@ -385,8 +385,6 @@ struct ShelfContentView: View {
                 }
             }
 
-            Spacer(minLength: 2)
-
             railButton(icon: "doc.on.clipboard", label: "复制", help: "复制全部到剪贴板") {
                 FileActions.copyToClipboard(items: allItems)
             }
@@ -394,6 +392,8 @@ struct ShelfContentView: View {
             railButton(icon: "trash", label: "清空", help: "清空全部", isDestructive: true) {
                 store.clearAll()
             }
+
+            Spacer(minLength: 0)
         }
         .padding(.vertical, 2)
         .frame(width: 86)

@@ -115,6 +115,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         observeSingleInstanceNotification()
 
+        // Pre-warm ScreenCaptureKit display filters for instant freeze-frame `⇧⌘S` capture.
+        ShelfStore.prewarmScreenshotFilters()
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            ShelfStore.prewarmScreenshotFilters()
+        }
+
         // Silent background update check (throttled to once per 24 hours).
         DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
             self?.updateChecker.checkForUpdates(interactive: false)
@@ -352,14 +362,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func presentScreenshotModeBar() {
-        shelfPanel?.hideShelf()
         if screenshotController.isActive {
             screenshotController.endSession()
             return
         }
+        if shelfPanel?.isVisible == true {
+            shelfPanel?.hideShelf()
+        }
 
-        // Freeze-frame capture BEFORE activating FileShelf so Control Center,
-        // right-click menus, and hover popovers stay frozen on screen!
+        // Freeze-frame capture using pre-warmed display filters BEFORE activating FileShelf.
         Task { @MainActor [weak self] in
             let snapshots = await ShelfStore.captureFrozenDisplays()
             guard let self else { return }
