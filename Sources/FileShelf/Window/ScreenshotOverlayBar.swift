@@ -509,27 +509,18 @@ private final class ScreenshotBarPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
 
-        let effectView = NSVisualEffectView(frame: rect)
-        effectView.material = .hudWindow
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 16
-        effectView.layer?.masksToBounds = true
-        effectView.layer?.borderWidth = 1
-        effectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
-
         let hosting = NSHostingView(rootView: makeRootView())
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: effectView.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
-        ])
+        hosting.frame = rect
+        hosting.autoresizingMask = [.width, .height]
         self.hostingView = hosting
-        contentView = effectView
+
+        let glassBackdrop = LiquidGlassBackdropView(
+            frame: rect,
+            cornerRadius: 28,
+            style: .regularGlass
+        )
+        glassBackdrop.setHostedView(hosting)
+        contentView = glassBackdrop
     }
 
     override var canBecomeKey: Bool { false }

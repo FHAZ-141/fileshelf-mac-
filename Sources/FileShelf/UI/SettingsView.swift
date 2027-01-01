@@ -12,7 +12,7 @@ struct SettingsView: View {
             TabView {
                 generalTab
                     .tabItem {
-                        Label("通用与唤出", systemImage: "slider.horizontal.3")
+                        Label("通用与外观", systemImage: "sparkles")
                     }
 
                 hotKeysTab
@@ -28,97 +28,91 @@ struct SettingsView: View {
             .padding(.top, 10)
             .padding(.horizontal, 14)
 
-            Divider()
-                .opacity(0.3)
-
             footerRow
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
         }
-        .frame(width: 470, height: 410)
+        .frame(width: 480, height: 430)
     }
 
-    // MARK: - Tab 1: General & Trigger
+    // MARK: - Tab 1: General & Liquid Glass Appearance
 
     private var generalTab: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("登录 macOS 时自动启动 FileShelf", isOn: $settings.launchAtLogin)
+            VStack(alignment: .leading, spacing: 12) {
+                sectionCard(title: "外观与常规", icon: "sparkles") {
+                    HStack {
+                        Text("窗口材质")
                             .font(.system(size: 12.5))
-
-                        Toggle("拖出成功后自动移除卡片", isOn: $settings.removeAfterDragOut)
-                            .font(.system(size: 12.5))
-
-                        Toggle("文件处理完变空后自动隐藏架子", isOn: $settings.autoHideWhenEmpty)
-                            .font(.system(size: 12.5))
-
-                        Toggle("使用纯色半透明材质（毛玻璃兜底）", isOn: $settings.useSolidFallbackMaterial)
-                            .font(.system(size: 12.5))
+                        Spacer()
+                        Picker("", selection: $settings.materialStyle) {
+                            ForEach(ShelfMaterialStyle.allCases) { style in
+                                Text(style.title).tag(style)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 220)
                     }
-                    .padding(6)
-                } label: {
-                    Label("常规行为", systemImage: "gearshape")
-                        .font(.system(size: 12, weight: .semibold))
+
+                    Toggle("登录 macOS 时自动启动 FileShelf", isOn: $settings.launchAtLogin)
+                        .font(.system(size: 12.5))
+
+                    Toggle("拖出成功后自动移除卡片", isOn: $settings.removeAfterDragOut)
+                        .font(.system(size: 12.5))
+
+                    Toggle("文件处理完变空后自动隐藏架子", isOn: $settings.autoHideWhenEmpty)
+                        .font(.system(size: 12.5))
                 }
 
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("拖拽时晃动光标唤出", isOn: $settings.shakeEnabled)
-                            .font(.system(size: 12.5, weight: .medium))
+                sectionCard(title: "鼠标 / 触控板唤出", icon: "hand.wave") {
+                    Toggle("拖拽时晃动光标唤出", isOn: $settings.shakeEnabled)
+                        .font(.system(size: 12.5, weight: .medium))
 
-                        if settings.shakeEnabled {
-                            HStack {
-                                Text("晃动灵敏度")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Picker("", selection: Binding(
-                                    get: {
-                                        let preset = settings.currentShakePreset
-                                        return preset == .custom ? .medium : preset
-                                    },
-                                    set: { settings.applyShakePreset($0) }
-                                )) {
-                                    Text("低").tag(ShakeSensitivityPreset.low)
-                                    Text("中").tag(ShakeSensitivityPreset.medium)
-                                    Text("高").tag(ShakeSensitivityPreset.high)
-                                }
-                                .pickerStyle(.segmented)
-                                .labelsHidden()
-                                .frame(width: 170)
+                    if settings.shakeEnabled {
+                        HStack {
+                            Text("晃动灵敏度")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: {
+                                    let preset = settings.currentShakePreset
+                                    return preset == .custom ? .medium : preset
+                                },
+                                set: { settings.applyShakePreset($0) }
+                            )) {
+                                Text("低").tag(ShakeSensitivityPreset.low)
+                                Text("中").tag(ShakeSensitivityPreset.medium)
+                                Text("高").tag(ShakeSensitivityPreset.high)
                             }
-                        }
-
-                        Divider()
-
-                        Toggle("拖拽贴近左右屏边唤出", isOn: $settings.edgeTriggerEnabled)
-                            .font(.system(size: 12.5, weight: .medium))
-
-                        if settings.edgeTriggerEnabled {
-                            HStack {
-                                Text("边缘触发宽度")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Picker("", selection: Binding(
-                                    get: { settings.edgeThresholdPt >= 10 ? 12.0 : 6.0 },
-                                    set: { settings.edgeThresholdPt = $0 }
-                                )) {
-                                    Text("标准").tag(6.0)
-                                    Text("宽").tag(12.0)
-                                }
-                                .pickerStyle(.segmented)
-                                .labelsHidden()
-                                .frame(width: 140)
-                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 170)
                         }
                     }
-                    .padding(6)
-                } label: {
-                    Label("鼠标 / 触控板唤出", systemImage: "hand.wave")
-                        .font(.system(size: 12, weight: .semibold))
+
+                    Toggle("拖拽贴近左右屏边唤出", isOn: $settings.edgeTriggerEnabled)
+                        .font(.system(size: 12.5, weight: .medium))
+
+                    if settings.edgeTriggerEnabled {
+                        HStack {
+                            Text("边缘触发宽度")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: { settings.edgeThresholdPt >= 10 ? 12.0 : 6.0 },
+                                set: { settings.edgeThresholdPt = $0 }
+                            )) {
+                                Text("标准").tag(6.0)
+                                Text("宽").tag(12.0)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 140)
+                        }
+                    }
                 }
 
                 DisclosureGroup("高级参数微调", isExpanded: $showAdvanced) {
@@ -157,10 +151,10 @@ struct SettingsView: View {
                             step: 10
                         )
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                 }
                 .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 6)
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 4)
@@ -170,43 +164,31 @@ struct SettingsView: View {
     // MARK: - Tab 2: HotKeys & Screenshot
 
     private var hotKeysTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GroupBox {
-                VStack(alignment: .leading, spacing: 12) {
-                    hotKeyRow(action: .screenshot, binding: $settings.screenshotHotKey)
-                    hotKeyRow(action: .toggleShelf, binding: $settings.toggleShelfHotKey)
-                    hotKeyRow(action: .importClipboard, binding: $settings.clipboardHotKey)
-                }
-                .padding(8)
-            } label: {
-                Label("全局快捷键（点击按钮直接录制）", systemImage: "command")
-                    .font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            sectionCard(title: "全局快捷键（点击按钮直接录制）", icon: "command") {
+                hotKeyRow(action: .screenshot, binding: $settings.screenshotHotKey)
+                hotKeyRow(action: .toggleShelf, binding: $settings.toggleShelfHotKey)
+                hotKeyRow(action: .importClipboard, binding: $settings.clipboardHotKey)
             }
 
-            GroupBox {
-                VStack(alignment: .leading, spacing: 10) {
-                    Toggle("截屏后同时复制到剪贴板（可直接 ⌘V 粘贴）", isOn: $settings.copyScreenshotToClipboard)
-                        .font(.system(size: 12.5))
+            sectionCard(title: "截屏行为", icon: "camera.viewfinder") {
+                Toggle("截屏后同时复制到剪贴板（可直接 ⌘V 粘贴）", isOn: $settings.copyScreenshotToClipboard)
+                    .font(.system(size: 12.5))
 
-                    HStack {
-                        Text("默认记忆截屏模式")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Picker("", selection: $settings.lastScreenshotMode) {
-                            ForEach(ScreenshotMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
+                HStack {
+                    Text("默认记忆截屏模式")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("", selection: $settings.lastScreenshotMode) {
+                        ForEach(ScreenshotMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 240)
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
                 }
-                .padding(8)
-            } label: {
-                Label("截屏行为", systemImage: "camera.viewfinder")
-                    .font(.system(size: 12, weight: .semibold))
             }
 
             Spacer()
@@ -218,70 +200,58 @@ struct SettingsView: View {
     // MARK: - Tab 3: Watched Folders
 
     private var watchedFoldersTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GroupBox {
-                VStack(alignment: .leading, spacing: 10) {
-                    Toggle("监控「下载」文件夹 (~/Downloads)", isOn: $settings.watchDownloads)
-                        .font(.system(size: 12.5))
-                    Toggle("监控「桌面」文件夹 (~/Desktop)", isOn: $settings.watchDesktop)
-                        .font(.system(size: 12.5))
-                }
-                .padding(6)
-            } label: {
-                Label("常用目录（有新文件落盘时自动弹入架子）", systemImage: "tray.full")
-                    .font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            sectionCard(title: "常用目录（有新文件落盘时自动弹入架子）", icon: "tray.full") {
+                Toggle("监控「下载」文件夹 (~/Downloads)", isOn: $settings.watchDownloads)
+                    .font(.system(size: 12.5))
+                Toggle("监控「桌面」文件夹 (~/Desktop)", isOn: $settings.watchDesktop)
+                    .font(.system(size: 12.5))
             }
 
-            GroupBox {
-                VStack(alignment: .leading, spacing: 8) {
-                    if settings.customWatchedFolders.isEmpty {
-                        Text("暂未添加自定义监控目录")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 14)
-                    } else {
-                        ScrollView {
-                            VStack(spacing: 6) {
-                                ForEach(settings.customWatchedFolders, id: \.self) { path in
-                                    HStack {
-                                        Image(systemName: "folder")
+            sectionCard(title: "自定义监控目录", icon: "folder.badge.plus") {
+                if settings.customWatchedFolders.isEmpty {
+                    Text("暂未添加自定义监控目录")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 12)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(settings.customWatchedFolders, id: \.self) { path in
+                                HStack {
+                                    Image(systemName: "folder")
+                                        .foregroundStyle(.secondary)
+                                    Text((path as NSString).abbreviatingWithTildeInPath)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Button {
+                                        settings.removeCustomWatchedFolder(path)
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
                                             .foregroundStyle(.secondary)
-                                        Text((path as NSString).abbreviatingWithTildeInPath)
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                        Spacer()
-                                        Button {
-                                            settings.removeCustomWatchedFolder(path)
-                                        } label: {
-                                            Image(systemName: "minus.circle.fill")
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .buttonStyle(.plain)
                                     }
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
+                                    .buttonStyle(.plain)
                                 }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
                             }
                         }
-                        .frame(maxHeight: 96)
                     }
-
-                    HStack {
-                        Spacer()
-                        Button {
-                            chooseCustomFolder()
-                        } label: {
-                            Label("添加文件夹…", systemImage: "plus")
-                        }
-                        .controlSize(.small)
-                    }
+                    .frame(maxHeight: 96)
                 }
-                .padding(6)
-            } label: {
-                Label("自定义监控目录", systemImage: "folder.badge.plus")
-                    .font(.system(size: 12, weight: .semibold))
+
+                HStack {
+                    Spacer()
+                    Button {
+                        chooseCustomFolder()
+                    } label: {
+                        Label("添加文件夹…", systemImage: "plus")
+                    }
+                    .controlSize(.small)
+                }
             }
 
             Spacer()
@@ -290,7 +260,29 @@ struct SettingsView: View {
         .padding(.horizontal, 4)
     }
 
-    // MARK: - Footer & Helpers
+    // MARK: - Section Card & Footer Helpers
+
+    private func sectionCard<Content: View>(
+        title: String,
+        icon: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 10) {
+                content()
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+            )
+        }
+    }
 
     private var footerRow: some View {
         HStack(spacing: 8) {
@@ -372,14 +364,14 @@ private struct HotKeyRecorderButton: View {
                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                 .frame(minWidth: 96)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(isRecording ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08))
+                    isRecording ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08),
+                    in: Capsule()
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(isRecording ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: 1)
+                    Capsule()
+                        .strokeBorder(isRecording ? Color.accentColor : Color.clear, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)

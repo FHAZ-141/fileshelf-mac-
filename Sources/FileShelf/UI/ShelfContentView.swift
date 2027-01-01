@@ -21,36 +21,34 @@ struct ShelfContentView: View {
             if store.isDockedToEdge {
                 dockedBreathingTab
             } else {
-                VStack(spacing: 0) {
-                    minimalHeader
+                VStack(spacing: 8) {
+                    liquidHeader
 
                     if store.isEmpty {
                         emptyStateView
                     } else {
-                        Divider()
-                            .opacity(0.20)
-
-                        HStack(spacing: 0) {
-                            groupListView
-
-                            Divider()
-                                .opacity(0.20)
-
-                            rightActionRail
+                        HStack(spacing: 10) {
+                            groupListIsland
+                            rightActionIsland
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(
-            RoundedRectangle(cornerRadius: store.isDockedToEdge ? 7 : 18)
-                .strokeBorder(
-                    store.isDragTargeted ? Color.accentColor : Color.clear,
-                    lineWidth: store.isDragTargeted ? 2.5 : 0
-                )
-                .animation(.easeInOut(duration: 0.14), value: store.isDragTargeted)
-                .allowsHitTesting(false)
+            RoundedRectangle(
+                cornerRadius: store.isDockedToEdge ? 7 : 24,
+                style: .continuous
+            )
+            .strokeBorder(
+                store.isDragTargeted ? Color.accentColor : Color.clear,
+                lineWidth: store.isDragTargeted ? 2.5 : 0
+            )
+            .animation(.easeInOut(duration: 0.14), value: store.isDragTargeted)
+            .allowsHitTesting(false)
         )
     }
 
@@ -60,7 +58,7 @@ struct ShelfContentView: View {
         Button(action: onUndock) {
             VStack(spacing: 6) {
                 Capsule()
-                    .fill(store.isEmpty ? Color.secondary.opacity(0.55) : Color.accentColor)
+                    .fill(store.isEmpty ? Color.primary.opacity(0.42) : Color.accentColor)
                     .frame(width: 4, height: 38)
                 if store.totalItemCount > 0 {
                     Circle()
@@ -75,52 +73,43 @@ struct ShelfContentView: View {
         .help("悬停或点击展开 FileShelf")
     }
 
-    // MARK: - Polished Header Bar
+    // MARK: - Liquid Glass Header (Zero Dividers, Concentric Pills)
 
-    private var minimalHeader: some View {
+    private var liquidHeader: some View {
         HStack(spacing: 6) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "tray.and.arrow.down.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text("FileShelf")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                 if store.totalItemCount > 0 {
                     Text("\(store.totalItemCount)")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Color.accentColor.opacity(0.22), in: Capsule())
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.accentColor.opacity(0.88), in: Capsule())
                 }
             }
 
             Spacer()
 
             HStack(spacing: 5) {
-                Button {
+                headerCircleButton(
+                    icon: store.isPinned ? "pin.fill" : "pin",
+                    active: store.isPinned,
+                    help: store.isPinned ? "已锁定常驻" : "锁定常驻（拖空不自动隐藏）"
+                ) {
                     store.isPinned.toggle()
-                } label: {
-                    Image(systemName: store.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(store.isPinned ? Color.accentColor : Color.secondary)
-                        .frame(width: 21, height: 21)
-                        .background(
-                            store.isPinned ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.07),
-                            in: Circle()
-                        )
                 }
-                .buttonStyle(.plain)
-                .help(store.isPinned ? "已锁定常驻" : "锁定常驻（拖空不自动隐藏）")
 
-                Button(action: onDockToEdge) {
-                    Image(systemName: "sidebar.right")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 21, height: 21)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("停靠折叠到屏边（拖到屏边也会自动吸附）")
+                headerCircleButton(
+                    icon: "sidebar.right",
+                    active: false,
+                    help: "停靠折叠到屏边（拖到屏边也会自动吸附）",
+                    action: onDockToEdge
+                )
 
                 Menu {
                     Button {
@@ -185,78 +174,107 @@ struct ShelfContentView: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 21, height: 21)
-                        .background(Color.primary.opacity(0.07), in: Circle())
+                        .frame(width: 24, height: 24)
+                        .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("更多操作")
 
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 21, height: 21)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("隐藏 (Esc)")
+                headerCircleButton(
+                    icon: "xmark",
+                    active: false,
+                    help: "隐藏 (Esc)",
+                    action: onClose
+                )
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 2)
     }
 
-    // MARK: - Empty State
+    private func headerCircleButton(
+        icon: String,
+        active: Bool,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                .frame(width: 24, height: 24)
+                .background(
+                    active ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.08),
+                    in: Circle()
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    // MARK: - Empty State (Concentric Glass Drop Zone)
 
     private var emptyStateView: some View {
-        VStack(spacing: 10) {
-            Spacer(minLength: 4)
+        VStack(spacing: 12) {
+            VStack(spacing: 8) {
+                Image(systemName: store.isDragTargeted ? "arrow.down.circle.fill" : "plus.square.dashed")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(store.isDragTargeted ? Color.accentColor : Color.secondary)
+                    .scaleEffect(store.isDragTargeted ? 1.1 : 1.0)
+                    .animation(.easeOut(duration: 0.14), value: store.isDragTargeted)
 
-            Image(systemName: store.isDragTargeted ? "arrow.down.circle.fill" : "plus.square.dashed")
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(store.isDragTargeted ? Color.accentColor : Color.secondary)
-                .scaleEffect(store.isDragTargeted ? 1.1 : 1.0)
-                .animation(.easeOut(duration: 0.14), value: store.isDragTargeted)
-
-            Text(store.isDragTargeted ? "松开暂存" : "拖入文件、图片或文本")
-                .font(.system(size: 12.5, weight: .medium))
-
-            Spacer(minLength: 4)
+                Text(store.isDragTargeted ? "松开暂存" : "拖入文件、图片或文本")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.primary.opacity(store.isDragTargeted ? 0.10 : 0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        store.isDragTargeted ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.10),
+                        style: StrokeStyle(lineWidth: 1, dash: [5, 4])
+                    )
+            )
 
             HStack(spacing: 8) {
                 Button(action: onCaptureScreenshot) {
                     Label("截屏", systemImage: "camera.viewfinder")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                         .background(Color.primary.opacity(0.08), in: Capsule())
                 }
                 .buttonStyle(.plain)
 
                 Button(action: onImportClipboard) {
                     Label("剪贴板", systemImage: "doc.on.clipboard")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                         .background(Color.primary.opacity(0.08), in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.bottom, 12)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Left File List
+    // MARK: - Left File List Floating Island
 
-    private var groupListView: some View {
+    private var groupListIsland: some View {
         ScrollView {
-            LazyVStack(spacing: 7) {
+            LazyVStack(spacing: 6) {
                 ForEach(store.groups) { group in
                     ShelfGroupRow(
                         group: group,
@@ -268,14 +286,18 @@ struct ShelfContentView: View {
                     )
                 }
             }
-            .padding(10)
+            .padding(6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
     }
 
-    // MARK: - Right-Side Dropover-Style Action Rail (Icon + Label, Touchscreen Friendly)
+    // MARK: - Right Action Floating Island (Concentric Pills)
 
-    private var rightActionRail: some View {
+    private var rightActionIsland: some View {
         let allItems = store.allItems
         let hasFiles = allItems.contains { !$0.isMissing && $0.fileURL != nil }
         let imageItems = allItems.filter { FileActions.isImageItem($0) }
@@ -296,9 +318,8 @@ struct ShelfContentView: View {
                 }
             }
 
-            Divider()
-                .opacity(0.22)
-                .padding(.vertical, 1)
+            Spacer()
+                .frame(height: 3)
 
             railButton(icon: "doc.zipper", label: "打包", help: "一键打包为 ZIP", enabled: hasFiles) {
                 FileActions.createZipArchive(items: allItems, store: store)
@@ -351,12 +372,12 @@ struct ShelfContentView: View {
                         .opacity(0.6)
                 }
                 .foregroundStyle(hasImages ? .primary : .tertiary)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .frame(height: 27)
                 .frame(maxWidth: .infinity)
                 .background(
                     Color.primary.opacity(hasImages ? 0.08 : 0.03),
-                    in: RoundedRectangle(cornerRadius: 7)
+                    in: Capsule()
                 )
             }
             .menuStyle(.borderlessButton)
@@ -374,9 +395,12 @@ struct ShelfContentView: View {
                 store.clearAll()
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 7)
-        .frame(width: 84)
+        .padding(7)
+        .frame(width: 92)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
     }
 
     private func railButton(
@@ -399,14 +423,14 @@ struct ShelfContentView: View {
             .foregroundStyle(
                 !enabled
                     ? Color.secondary.opacity(0.32)
-                    : (isDestructive ? Color.red.opacity(0.88) : Color.primary)
+                    : (isDestructive ? Color.red.opacity(0.90) : Color.primary)
             )
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .frame(height: 27)
             .frame(maxWidth: .infinity)
             .background(
                 Color.primary.opacity(enabled ? 0.08 : 0.03),
-                in: RoundedRectangle(cornerRadius: 7)
+                in: Capsule()
             )
         }
         .buttonStyle(.plain)
@@ -415,7 +439,7 @@ struct ShelfContentView: View {
     }
 }
 
-// MARK: - Group Row (Independent Drop Batch + Per-Item Actions)
+// MARK: - Group Row (Concentric Floating Card)
 
 private struct ShelfGroupRow: View {
     let group: ShelfGroup
@@ -442,7 +466,8 @@ private struct ShelfGroupRow: View {
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: 36, height: 36)
-                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
                             .opacity(first.isMissing ? 0.45 : 1.0)
                     }
 
@@ -462,15 +487,11 @@ private struct ShelfGroupRow: View {
 
                     Spacer(minLength: group.isStack ? 68 : 48)
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 7.5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
                 .background(
-                    RoundedRectangle(cornerRadius: 11)
-                        .fill(Color.primary.opacity(isHovered ? 0.11 : 0.065))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.primary.opacity(isHovered ? 0.11 : 0.055))
                 )
                 .overlay(
                     AppKitDragBridge(
@@ -491,7 +512,7 @@ private struct ShelfGroupRow: View {
                             Image(systemName: group.isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(.secondary)
-                                .frame(width: 21, height: 21)
+                                .frame(width: 22, height: 22)
                                 .background(Color.primary.opacity(0.08), in: Circle())
                         }
                         .buttonStyle(.plain)
@@ -508,8 +529,8 @@ private struct ShelfGroupRow: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.07), in: Circle())
+                            .frame(width: 22, height: 22)
+                            .background(Color.primary.opacity(0.08), in: Circle())
                     }
                     .buttonStyle(.plain)
                     .help("移除")
@@ -652,7 +673,7 @@ private struct ShelfGroupRow: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 21, height: 21)
+                .frame(width: 22, height: 22)
                 .background(Color.primary.opacity(0.08), in: Circle())
         }
         .menuStyle(.borderlessButton)
@@ -678,7 +699,7 @@ private struct ExpandedSubItemRow: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .opacity(item.isMissing ? 0.45 : 1.0)
 
                 VStack(alignment: .leading, spacing: 1) {
@@ -700,8 +721,8 @@ private struct ExpandedSubItemRow: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.primary.opacity(isHovered ? 0.09 : 0.045))
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(isHovered ? 0.09 : 0.04))
             )
             .overlay(
                 AppKitDragBridge(
@@ -760,13 +781,9 @@ private struct StackedThumbnailView: View {
                         .frame(width: size * 0.84, height: size * 0.84)
                         .padding(size * 0.06)
                         .background(
-                            RoundedRectangle(cornerRadius: size * 0.18)
-                                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.85))
+                            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                                .fill(Color(nsColor: .windowBackgroundColor).opacity(0.88))
                                 .shadow(color: .black.opacity(0.16), radius: 2, y: 1)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: size * 0.18)
-                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
                         )
                         .rotationEffect(.degrees(angle))
                         .offset(x: offsetX, y: offsetY)
@@ -780,7 +797,7 @@ private struct StackedThumbnailView: View {
                 .padding(.horizontal, 4.5)
                 .padding(.vertical, 1)
                 .background(Color.accentColor, in: Capsule())
-                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
                 .offset(x: 4, y: -3)
         }
     }

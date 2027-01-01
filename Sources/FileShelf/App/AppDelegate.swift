@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shakeDetector.apply(settings: settings)
         store.removeAfterDragOut = settings.removeAfterDragOut
         shelfPanel?.autoHideWhenEmpty = settings.autoHideWhenEmpty
-        shelfPanel?.useSolidFallbackMaterial = settings.useSolidFallbackMaterial
+        shelfPanel?.materialStyle = settings.materialStyle
 
         shakeTriggerItem?.state = settings.shakeEnabled ? .on : .off
         edgeTriggerItem?.state = settings.edgeTriggerEnabled ? .on : .off

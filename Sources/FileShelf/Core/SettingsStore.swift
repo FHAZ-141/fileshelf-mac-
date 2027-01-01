@@ -1,6 +1,22 @@
 import Foundation
 import ServiceManagement
 
+enum ShelfMaterialStyle: String, CaseIterable, Identifiable, Sendable {
+    case regularGlass
+    case clearGlass
+    case solidDark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .regularGlass: return "液态玻璃"
+        case .clearGlass: return "通透玻璃"
+        case .solidDark: return "纯色兜底"
+        }
+    }
+}
+
 enum ShakeSensitivityPreset: String, CaseIterable, Identifiable {
     case high
     case medium
@@ -81,7 +97,7 @@ final class SettingsStore: ObservableObject {
         static let removeAfterDragOut = "fileshelf.removeAfterDragOut"
         static let autoHideWhenEmpty = "fileshelf.autoHideWhenEmpty"
         static let autoHideDelaySeconds = "fileshelf.autoHideDelaySeconds"
-        static let useSolidFallbackMaterial = "fileshelf.useSolidFallbackMaterial"
+        static let materialStyle = "fileshelf.materialStyle"
         static let lastScreenshotMode = "fileshelf.lastScreenshotMode"
         static let copyScreenshotToClipboard = "fileshelf.copyScreenshotToClipboard"
         static let toggleShelfHotKey = "fileshelf.hotKey.toggleShelf"
@@ -126,8 +142,8 @@ final class SettingsStore: ObservableObject {
     @Published var autoHideDelaySeconds: Double {
         didSet { defaults.set(autoHideDelaySeconds, forKey: Keys.autoHideDelaySeconds); onChanged?() }
     }
-    @Published var useSolidFallbackMaterial: Bool {
-        didSet { defaults.set(useSolidFallbackMaterial, forKey: Keys.useSolidFallbackMaterial); onChanged?() }
+    @Published var materialStyle: ShelfMaterialStyle {
+        didSet { defaults.set(materialStyle.rawValue, forKey: Keys.materialStyle); onChanged?() }
     }
 
     @Published var lastScreenshotMode: ScreenshotMode {
@@ -187,7 +203,8 @@ final class SettingsStore: ObservableObject {
         self.removeAfterDragOut = defaults.object(forKey: Keys.removeAfterDragOut) as? Bool ?? true
         self.autoHideWhenEmpty = defaults.object(forKey: Keys.autoHideWhenEmpty) as? Bool ?? true
         self.autoHideDelaySeconds = defaults.object(forKey: Keys.autoHideDelaySeconds) as? Double ?? 8.0
-        self.useSolidFallbackMaterial = defaults.object(forKey: Keys.useSolidFallbackMaterial) as? Bool ?? false
+        let rawMaterial = defaults.string(forKey: Keys.materialStyle) ?? ShelfMaterialStyle.regularGlass.rawValue
+        self.materialStyle = ShelfMaterialStyle(rawValue: rawMaterial) ?? .regularGlass
 
         let rawMode = defaults.string(forKey: Keys.lastScreenshotMode) ?? ScreenshotMode.area.rawValue
         self.lastScreenshotMode = ScreenshotMode(rawValue: rawMode) ?? .area
@@ -287,7 +304,7 @@ final class SettingsStore: ObservableObject {
         removeAfterDragOut = true
         autoHideWhenEmpty = true
         autoHideDelaySeconds = 8
-        useSolidFallbackMaterial = false
+        materialStyle = .regularGlass
         lastScreenshotMode = .area
         copyScreenshotToClipboard = true
         toggleShelfHotKey = .defaultToggleShelf

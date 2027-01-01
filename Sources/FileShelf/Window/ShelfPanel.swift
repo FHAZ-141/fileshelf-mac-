@@ -9,20 +9,22 @@ enum ShelfDockEdge {
 
 @MainActor
 final class ShelfPanel: NSPanel {
-    private static let compactSize = NSSize(width: 236, height: 210)
-    private static let expandedSize = NSSize(width: 416, height: 344)
+    private static let compactSize = NSSize(width: 240, height: 214)
+    private static let expandedSize = NSSize(width: 424, height: 356)
     private static let dockedSize = NSSize(width: 14, height: 108)
     private static let screenEdgeMargin: CGFloat = 12
     private static let autoDockSnapThreshold: CGFloat = 8
-    private static let cornerRadius: CGFloat = 18
+    private static let expandedCornerRadius: CGFloat = 24
+    private static let dockedCornerRadius: CGFloat = 7
 
     let store: ShelfStore
     private let quickLookController = ShelfQuickLookController()
-    private let containerView: ShelfBackdropView
+    private let containerView: LiquidGlassBackdropView
     private let dragView: ShelfDragView
     private var hostingView: NSHostingView<ShelfContentView>?
     private var isPointerInside = false
     private var pendingHideWorkItem: DispatchWorkItem?
+    private var isHidingAfterEmptied = false
     private var openedByDragGesture = false
     private var hadItemsSinceShown = false
     private var dockedEdge: ShelfDockEdge?
@@ -35,9 +37,9 @@ final class ShelfPanel: NSPanel {
         }
     }
 
-    var useSolidFallbackMaterial: Bool = false {
+    var materialStyle: ShelfMaterialStyle = .regularGlass {
         didSet {
-            containerView.setFallbackMode(useSolidFallbackMaterial)
+            containerView.setMaterialStyle(materialStyle)
         }
     }
 
@@ -52,7 +54,11 @@ final class ShelfPanel: NSPanel {
     ) {
         self.store = store
         let initialRect = NSRect(origin: .zero, size: Self.compactSize)
-        self.containerView = ShelfBackdropView(frame: initialRect, cornerRadius: Self.cornerRadius)
+        self.containerView = LiquidGlassBackdropView(
+            frame: initialRect,
+            cornerRadius: Self.expandedCornerRadius,
+            style: .regularGlass
+        )
         self.dragView = ShelfDragView(frame: initialRect, store: store)
 
         super.init(
@@ -81,16 +87,16 @@ final class ShelfPanel: NSPanel {
             self?.undock(animated: true)
         }
 
-        dragView.translatesAutoresizingMaskIntoConstraints = false
+        dragView.autoresizingMask = [.width, .height]
         dragView.onDragOutCompleted = { [weak self] succeeded in
             guard let self else { return }
             if succeeded && self.store.isEmpty && self.autoHideWhenEmpty && !self.store.isPinned && self.dockedEdge == nil {
-                self.scheduleHide(after: 0.35)
+                self.scheduleHide(after: 0.25, becauseEmptied: true)
             }
         }
 
         store.onLayoutSizeNeedsUpdate = { [weak self] in
-            guard let self, self.dockedEdge == nil else { return }
+            guard let self, self.dockedEdge == nil, !self.isHidingAfterEmptied else { return }
             self.updateLayoutSize(animated: true)
         }
 
@@ -183,11 +189,13 @@ final class ShelfPanel: NSPanel {
             }
             cancelPendingHide()
         } else if isVisible && hadItemsSinceShown && autoHideWhenEmpty && !store.isPinned && dockedEdge == nil {
-            // Transitioned from non-empty -> empty (dragged out, deleted, or cleared):
-            // user finished handling the items, so auto-hide cleanly.
-            scheduleHide(after: 0.35)
+            // Transitioned from non-empty -> empty (dragged out, deleted via x, or cleared):
+            // Hide cleanly without shrinking first (prevents spurious mouseEntered cancellation).
+            scheduleHide(after: 0.25, becauseEmptied: true)
         }
     }
+
+    // MARK: - Show / Hide / Dock
 
     func toggleNearCursor() {
         if isVisible && dockedEdge == nil {
@@ -209,6 +217,7 @@ final class ShelfPanel: NSPanel {
         dockedEdge = nil
         store.isDockedToEdge = false
         containerView.isDockedMode = false
+        containerView.setCornerRadius(Self.expandedCornerRadius)
         openedByDragGesture = false
         hadItemsSinceShown = !store.isEmpty
         cancelPendingHide()
@@ -239,6 +248,7 @@ final class ShelfPanel: NSPanel {
         dockedEdge = nil
         store.isDockedToEdge = false
         containerView.isDockedMode = false
+        containerView.setCornerRadius(Self.expandedCornerRadius)
         openedByDragGesture = triggeredByDrag
         hadItemsSinceShown = !store.isEmpty
         cancelPendingHide()
@@ -277,6 +287,7 @@ final class ShelfPanel: NSPanel {
         dockedEdge = edge
         store.isDockedToEdge = true
         containerView.isDockedMode = true
+        containerView.setCornerRadius(Self.dockedCornerRadius)
 
         let sf = targetScreen.frame
         let vf = targetScreen.visibleFrame
@@ -304,6 +315,7 @@ final class ShelfPanel: NSPanel {
         dockedEdge = nil
         store.isDockedToEdge = false
         containerView.isDockedMode = false
+        containerView.setCornerRadius(Self.expandedCornerRadius)
         store.refreshAvailability()
 
         let activeScreen = screen ?? NSScreen.main ?? NSScreen.screens.first
@@ -337,13 +349,14 @@ final class ShelfPanel: NSPanel {
 
     func handleTriggeredDragEnded() {
         guard isVisible, openedByDragGesture, !store.isPinned, dockedEdge == nil else { return }
-        scheduleHide(after: 0.8)
+        scheduleHide(after: 0.8, becauseEmptied: false)
     }
 
     func hideShelf() {
         dockedEdge = nil
         store.isDockedToEdge = false
         containerView.isDockedMode = false
+        containerView.setCornerRadius(Self.expandedCornerRadius)
         openedByDragGesture = false
         hadItemsSinceShown = false
         cancelPendingHide()
@@ -361,13 +374,12 @@ final class ShelfPanel: NSPanel {
     }
 
     private func updateLayoutSize(animated: Bool) {
-        guard dockedEdge == nil else { return }
+        guard dockedEdge == nil, !isHidingAfterEmptied else { return }
         let targetSize = store.prefersCompactLayout ? Self.compactSize : Self.expandedSize
         guard abs(frame.width - targetSize.width) > 1 || abs(frame.height - targetSize.height) > 1 else {
             return
         }
 
-        // Keep top-right corner anchored so the top-bar buttons stay under pointer/finger.
         let newOriginX = frame.maxX - targetSize.width
         let newOriginY = frame.maxY - targetSize.height
         var newOrigin = NSPoint(x: newOriginX, y: newOriginY)
@@ -412,14 +424,21 @@ final class ShelfPanel: NSPanel {
                 return
             }
             store.refreshAvailability()
-            cancelPendingHide()
+            // Only cancel drag-abandon hide on hover; never cancel an explicit emptied-shelf hide.
+            if !isHidingAfterEmptied {
+                cancelPendingHide()
+            }
         }
     }
 
-    private func scheduleHide(after delay: TimeInterval) {
+    private func scheduleHide(after delay: TimeInterval, becauseEmptied: Bool) {
         cancelPendingHide()
+        isHidingAfterEmptied = becauseEmptied
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, self.isVisible, self.store.isEmpty, !self.store.isPinned, self.dockedEdge == nil else { return }
+            guard let self, self.isVisible, self.store.isEmpty, !self.store.isPinned, self.dockedEdge == nil else {
+                self?.isHidingAfterEmptied = false
+                return
+            }
             self.hideShelf()
         }
         pendingHideWorkItem = workItem
@@ -427,44 +446,76 @@ final class ShelfPanel: NSPanel {
     }
 
     private func cancelPendingHide() {
+        isHidingAfterEmptied = false
         pendingHideWorkItem?.cancel()
         pendingHideWorkItem = nil
     }
 }
 
+/// Native macOS 26/27 Liquid Glass container (`NSGlassEffectView`) with graceful fallback
+/// to `NSVisualEffectView` on macOS 14–15 and optional solid dark mode.
 @MainActor
-private final class ShelfBackdropView: NSView {
-    private let effectView: NSVisualEffectView
-    private let fallbackView: NSView
+final class LiquidGlassBackdropView: NSView {
+    private var cornerRadius: CGFloat
+    private var materialStyle: ShelfMaterialStyle
+    private weak var hostedView: NSView?
+
+    #if compiler(>=6.2)
+    private var glassViewStorage: AnyObject?
+    #endif
+    private let legacyEffectView: NSVisualEffectView
+    private let solidFallbackView: NSView
     private var trackingAreaRef: NSTrackingArea?
 
     var isDockedMode: Bool = false
     var onHoverChanged: ((Bool) -> Void)?
     var onDockedTap: (() -> Void)?
 
-    init(frame: NSRect, cornerRadius: CGFloat) {
-        self.effectView = NSVisualEffectView(frame: frame)
-        self.fallbackView = NSView(frame: frame)
+    init(frame: NSRect, cornerRadius: CGFloat, style: ShelfMaterialStyle) {
+        self.cornerRadius = cornerRadius
+        self.materialStyle = style
+        self.legacyEffectView = NSVisualEffectView(frame: frame)
+        self.solidFallbackView = NSView(frame: frame)
         super.init(frame: frame)
 
         wantsLayer = true
-        layer?.cornerRadius = cornerRadius
-        layer?.masksToBounds = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        layer?.backgroundColor = NSColor.clear.cgColor
 
-        effectView.material = .hudWindow
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.autoresizingMask = [.width, .height]
+        legacyEffectView.material = .hudWindow
+        legacyEffectView.blendingMode = .behindWindow
+        legacyEffectView.state = .active
+        legacyEffectView.wantsLayer = true
+        legacyEffectView.layer?.cornerRadius = cornerRadius
+        legacyEffectView.layer?.masksToBounds = true
+        legacyEffectView.layer?.borderWidth = 0.75
+        legacyEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        legacyEffectView.autoresizingMask = [.width, .height]
 
-        fallbackView.wantsLayer = true
-        fallbackView.layer?.backgroundColor = NSColor(calibratedWhite: 0.12, alpha: 0.90).cgColor
-        fallbackView.autoresizingMask = [.width, .height]
-        fallbackView.isHidden = true
+        solidFallbackView.wantsLayer = true
+        solidFallbackView.layer?.backgroundColor = NSColor(calibratedWhite: 0.11, alpha: 0.92).cgColor
+        solidFallbackView.layer?.cornerRadius = cornerRadius
+        solidFallbackView.layer?.masksToBounds = true
+        solidFallbackView.layer?.borderWidth = 0.75
+        solidFallbackView.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        solidFallbackView.autoresizingMask = [.width, .height]
 
-        addSubview(effectView)
-        addSubview(fallbackView)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: frame)
+            glass.cornerRadius = cornerRadius
+            glass.style = .regular
+            glass.autoresizingMask = [.width, .height]
+            if #available(macOS 27.0, *) {
+                glass.effectIsInteractive = true
+            }
+            addSubview(glass)
+            glassViewStorage = glass
+        }
+        #endif
+
+        addSubview(legacyEffectView)
+        addSubview(solidFallbackView)
+        applyMaterialStyle()
     }
 
     @available(*, unavailable)
@@ -473,18 +524,84 @@ private final class ShelfBackdropView: NSView {
     }
 
     func setHostedView(_ view: NSView) {
-        addSubview(view)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: trailingAnchor),
-            view.topAnchor.constraint(equalTo: topAnchor),
-            view.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
+        self.hostedView = view
+        attachHostedViewToActiveSurface()
     }
 
-    func setFallbackMode(_ useFallback: Bool) {
-        effectView.isHidden = useFallback
-        fallbackView.isHidden = !useFallback
+    func setMaterialStyle(_ style: ShelfMaterialStyle) {
+        guard materialStyle != style else { return }
+        materialStyle = style
+        applyMaterialStyle()
+    }
+
+    func setCornerRadius(_ radius: CGFloat) {
+        cornerRadius = radius
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
+            glass.cornerRadius = radius
+        }
+        #endif
+        legacyEffectView.layer?.cornerRadius = radius
+        solidFallbackView.layer?.cornerRadius = radius
+    }
+
+    private func applyMaterialStyle() {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
+            switch materialStyle {
+            case .regularGlass:
+                glass.style = .regular
+                glass.isHidden = false
+                legacyEffectView.isHidden = true
+                solidFallbackView.isHidden = true
+            case .clearGlass:
+                glass.style = .clear
+                glass.isHidden = false
+                legacyEffectView.isHidden = true
+                solidFallbackView.isHidden = true
+            case .solidDark:
+                glass.isHidden = true
+                legacyEffectView.isHidden = true
+                solidFallbackView.isHidden = false
+            }
+            attachHostedViewToActiveSurface()
+            return
+        }
+        #endif
+
+        switch materialStyle {
+        case .regularGlass, .clearGlass:
+            legacyEffectView.isHidden = false
+            solidFallbackView.isHidden = true
+        case .solidDark:
+            legacyEffectView.isHidden = true
+            solidFallbackView.isHidden = false
+        }
+        attachHostedViewToActiveSurface()
+    }
+
+    private func attachHostedViewToActiveSurface() {
+        guard let hostedView else { return }
+        hostedView.removeFromSuperview()
+        hostedView.frame = bounds
+        hostedView.autoresizingMask = [.width, .height]
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *),
+           let glass = glassViewStorage as? NSGlassEffectView,
+           materialStyle != .solidDark {
+            glass.contentView = hostedView
+            return
+        } else if #available(macOS 26.0, *), let glass = glassViewStorage as? NSGlassEffectView {
+            glass.contentView = nil
+        }
+        #endif
+
+        if materialStyle == .solidDark {
+            solidFallbackView.addSubview(hostedView)
+        } else {
+            legacyEffectView.addSubview(hostedView)
+        }
     }
 
     override func updateTrackingAreas() {
