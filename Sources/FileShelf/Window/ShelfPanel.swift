@@ -164,6 +164,7 @@ final class ShelfPanel: NSPanel {
                 glass = NSGlassEffectView(frame: boundsRect)
                 glass.tintColor = nil
                 glass.style = .clear
+                glass.autoresizingMask = [.width, .height]
                 directGlassViewStorage = glass
             }
             glass.frame = boundsRect
@@ -171,40 +172,39 @@ final class ShelfPanel: NSPanel {
             if glass.contentView !== trackingView || trackingView.superview == nil {
                 glass.contentView = nil
                 trackingView.removeFromSuperview()
+                trackingView.translatesAutoresizingMaskIntoConstraints = true
+                trackingView.autoresizingMask = [.width, .height]
                 trackingView.frame = boundsRect
+                dragView.frame = trackingView.bounds
                 glass.contentView = trackingView
             }
             if contentView !== glass {
                 contentView = glass
             }
+            contentView?.needsLayout = true
+            contentView?.layoutSubtreeIfNeeded()
+            invalidateShadow()
             return
         } else if #available(macOS 26.0, *), let glass = directGlassViewStorage as? NSGlassEffectView {
             glass.contentView = nil
         }
         #endif
 
+        let targetHost: NSView
         if materialStyle == .pureTranslucent {
-            // Zero blur overhead: pure high-clarity dark translucent glass (instant 144Hz open).
             let solid = solidFallbackView ?? {
                 let v = NSView(frame: boundsRect)
                 v.wantsLayer = true
                 v.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.78).cgColor
                 v.layer?.masksToBounds = true
+                v.autoresizingMask = [.width, .height]
                 self.solidFallbackView = v
                 return v
             }()
             solid.frame = boundsRect
             solid.layer?.cornerRadius = cornerRadius
-            if trackingView.superview !== solid {
-                trackingView.removeFromSuperview()
-                trackingView.frame = boundsRect
-                solid.addSubview(trackingView)
-            }
-            if contentView !== solid {
-                contentView = solid
-            }
+            targetHost = solid
         } else {
-            // Default: single lightweight NSVisualEffectView (.hudWindow) — crisp contrast, 0 lag.
             let fx = legacyEffectView ?? {
                 let v = NSVisualEffectView(frame: boundsRect)
                 v.material = .hudWindow
@@ -212,20 +212,35 @@ final class ShelfPanel: NSPanel {
                 v.state = .active
                 v.wantsLayer = true
                 v.layer?.masksToBounds = true
+                v.autoresizingMask = [.width, .height]
                 self.legacyEffectView = v
                 return v
             }()
             fx.frame = boundsRect
             fx.layer?.cornerRadius = cornerRadius
-            if trackingView.superview !== fx {
-                trackingView.removeFromSuperview()
-                trackingView.frame = boundsRect
-                fx.addSubview(trackingView)
-            }
-            if contentView !== fx {
-                contentView = fx
-            }
+            targetHost = fx
         }
+
+        if contentView !== targetHost {
+            contentView = targetHost
+        }
+        if trackingView.superview !== targetHost {
+            trackingView.removeFromSuperview()
+            // NSGlassEffectView sets translatesAutoresizingMaskIntoConstraints = false internally;
+            // explicitly pin trackingView with Auto Layout so reparenting never collapses its frame.
+            trackingView.translatesAutoresizingMaskIntoConstraints = false
+            targetHost.addSubview(trackingView)
+            NSLayoutConstraint.activate([
+                trackingView.leadingAnchor.constraint(equalTo: targetHost.leadingAnchor),
+                trackingView.trailingAnchor.constraint(equalTo: targetHost.trailingAnchor),
+                trackingView.topAnchor.constraint(equalTo: targetHost.topAnchor),
+                trackingView.bottomAnchor.constraint(equalTo: targetHost.bottomAnchor)
+            ])
+        }
+        dragView.frame = trackingView.bounds
+        targetHost.needsLayout = true
+        targetHost.layoutSubtreeIfNeeded()
+        invalidateShadow()
     }
 
     private func updateSurfaceCornerRadius(_ radius: CGFloat) {
