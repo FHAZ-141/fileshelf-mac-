@@ -94,6 +94,7 @@ final class SettingsStore: ObservableObject {
         static let edgeTriggerEnabled = "fileshelf.edgeTriggerEnabled"
         static let edgeDwellMs = "fileshelf.edgeDwellMs"
         static let edgeThresholdPt = "fileshelf.edgeThresholdPt"
+        static let shiftTriggerEnabled = "fileshelf.shiftTriggerEnabled"
         static let removeAfterDragOut = "fileshelf.removeAfterDragOut"
         static let autoHideWhenEmpty = "fileshelf.autoHideWhenEmpty"
         static let autoHideDelaySeconds = "fileshelf.autoHideDelaySeconds"
@@ -131,6 +132,9 @@ final class SettingsStore: ObservableObject {
     }
     @Published var edgeThresholdPt: Double {
         didSet { defaults.set(edgeThresholdPt, forKey: Keys.edgeThresholdPt); onChanged?() }
+    }
+    @Published var shiftTriggerEnabled: Bool {
+        didSet { defaults.set(shiftTriggerEnabled, forKey: Keys.shiftTriggerEnabled); onChanged?() }
     }
 
     @Published var removeAfterDragOut: Bool {
@@ -199,6 +203,7 @@ final class SettingsStore: ObservableObject {
         self.edgeTriggerEnabled = defaults.object(forKey: Keys.edgeTriggerEnabled) as? Bool ?? true
         self.edgeDwellMs = defaults.object(forKey: Keys.edgeDwellMs) as? Double ?? 150.0
         self.edgeThresholdPt = defaults.object(forKey: Keys.edgeThresholdPt) as? Double ?? 6.0
+        self.shiftTriggerEnabled = defaults.object(forKey: Keys.shiftTriggerEnabled) as? Bool ?? true
 
         self.removeAfterDragOut = defaults.object(forKey: Keys.removeAfterDragOut) as? Bool ?? true
         self.autoHideWhenEmpty = defaults.object(forKey: Keys.autoHideWhenEmpty) as? Bool ?? true
@@ -301,6 +306,7 @@ final class SettingsStore: ObservableObject {
         edgeTriggerEnabled = true
         edgeDwellMs = 150
         edgeThresholdPt = 6
+        shiftTriggerEnabled = true
         removeAfterDragOut = true
         autoHideWhenEmpty = true
         autoHideDelaySeconds = 8

@@ -66,6 +66,9 @@ struct SettingsView: View {
                 }
 
                 sectionCard(title: "鼠标 / 触控板唤出", icon: "hand.wave") {
+                    Toggle("拖拽时按下 ⇧ Shift 唤出", isOn: $settings.shiftTriggerEnabled)
+                        .font(.system(size: 12.5, weight: .medium))
+
                     Toggle("拖拽时晃动光标唤出", isOn: $settings.shakeEnabled)
                         .font(.system(size: 12.5, weight: .medium))
 

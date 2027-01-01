@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenshotMenuItem: NSMenuItem?
     private var pasteMenuItem: NSMenuItem?
     private var clearShelfItem: NSMenuItem?
+    private var shiftTriggerItem: NSMenuItem?
     private var shakeTriggerItem: NSMenuItem?
     private var edgeTriggerItem: NSMenuItem?
     private var removeAfterDragItem: NSMenuItem?
@@ -183,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shelfPanel?.autoHideWhenEmpty = settings.autoHideWhenEmpty
         shelfPanel?.materialStyle = settings.materialStyle
 
+        shiftTriggerItem?.state = settings.shiftTriggerEnabled ? .on : .off
         shakeTriggerItem?.state = settings.shakeEnabled ? .on : .off
         edgeTriggerItem?.state = settings.edgeTriggerEnabled ? .on : .off
         removeAfterDragItem?.state = settings.removeAfterDragOut ? .on : .off
@@ -271,6 +273,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(clearItem)
 
         menu.addItem(.separator())
+
+        let shiftItem = NSMenuItem(
+            title: "拖拽时按 ⇧ Shift 唤出",
+            action: #selector(toggleShiftTrigger),
+            keyEquivalent: ""
+        )
+        shiftItem.target = self
+        shiftItem.state = settings.shiftTriggerEnabled ? .on : .off
+        self.shiftTriggerItem = shiftItem
+        menu.addItem(shiftItem)
 
         let shakeItem = NSMenuItem(
             title: "拖拽时晃动光标唤出",
@@ -467,6 +479,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func clearShelfFromMenu() {
         store.clearAll()
+    }
+
+    @objc private func toggleShiftTrigger() {
+        settings.shiftTriggerEnabled.toggle()
     }
 
     @objc private func toggleShakeTrigger() {

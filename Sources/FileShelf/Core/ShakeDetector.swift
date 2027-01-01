@@ -4,12 +4,14 @@ import Foundation
 enum ShelfTriggerReason: Sendable {
     case shake
     case screenEdge
+    case shiftKey
 }
 
 @MainActor
 final class ShakeDetector {
     var shakeEnabled: Bool = true
     var edgeTriggerEnabled: Bool = true
+    var shiftTriggerEnabled: Bool = true
 
     // Tunable parameters (updated live from SettingsStore)
     var minSegmentLength: CGFloat = 15.0
@@ -43,6 +45,10 @@ final class ShakeDetector {
     private var edgeDwellWorkItem: DispatchWorkItem?
     private var isCurrentlyInEdgeZone = false
 
+    // Shift-while-dragging state (active ONLY during an active drag -> 0 idle CPU, 0 permissions)
+    private var shiftWasDownBeforeDrag = false
+    private var shiftPollTimer: Timer?
+
     func apply(settings: SettingsStore) {
         shakeEnabled = settings.shakeEnabled
         minSegmentLength = CGFloat(settings.shakeMinSegmentPt)
@@ -51,6 +57,7 @@ final class ShakeDetector {
         edgeTriggerEnabled = settings.edgeTriggerEnabled
         edgeThresholdPt = CGFloat(settings.edgeThresholdPt)
         edgeDwellSeconds = settings.edgeDwellMs / 1000.0
+        shiftTriggerEnabled = settings.shiftTriggerEnabled
     }
 
     func start() {
@@ -90,10 +97,11 @@ final class ShakeDetector {
             lastIdleDragCount = count
             isTrackingMouseDown = true
             hasTriggeredInCurrentDrag = false
+            shiftWasDownBeforeDrag = NSEvent.modifierFlags.contains(.shift)
             resetMotionState()
 
         case .leftMouseDragged:
-            guard shakeEnabled || edgeTriggerEnabled else { return }
+            guard shakeEnabled || edgeTriggerEnabled || shiftTriggerEnabled else { return }
             guard !hasTriggeredInCurrentDrag else { return }
 
             let currentDragCount = NSPasteboard(name: .drag).changeCount
@@ -107,11 +115,19 @@ final class ShakeDetector {
 
             guard isDraggingContent else {
                 cancelEdgeDwell()
+                stopShiftPollTimer()
                 return
             }
 
             let now = CACurrentMediaTime()
             guard now - lastTriggerTime >= triggerCooldownSeconds else { return }
+
+            if shiftTriggerEnabled {
+                if checkShiftTrigger(now: now) {
+                    return
+                }
+                startShiftPollTimerIfNeeded()
+            }
 
             let location = NSEvent.mouseLocation
             if shakeEnabled {
@@ -224,6 +240,43 @@ final class ShakeDetector {
     private func resetMotionState() {
         resetShakeBuffer()
         cancelEdgeDwell()
+        stopShiftPollTimer()
+    }
+
+    @discardableResult
+    private func checkShiftTrigger(now: TimeInterval) -> Bool {
+        let shiftDown = NSEvent.modifierFlags.contains(.shift)
+        if !shiftDown {
+            // Once user releases Shift (if it was held for range-select), allow a fresh press to trigger.
+            shiftWasDownBeforeDrag = false
+            return false
+        }
+        if !shiftWasDownBeforeDrag {
+            fireTrigger(.shiftKey, now: now)
+            return true
+        }
+        return false
+    }
+
+    private func startShiftPollTimerIfNeeded() {
+        guard shiftPollTimer == nil else { return }
+        // Runs ONLY while actively dragging content so pressing Shift with a stationary cursor works too.
+        shiftPollTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.shiftTriggerEnabled, !self.hasTriggeredInCurrentDrag else {
+                    self?.stopShiftPollTimer()
+                    return
+                }
+                let now = CACurrentMediaTime()
+                guard now - self.lastTriggerTime >= self.triggerCooldownSeconds else { return }
+                _ = self.checkShiftTrigger(now: now)
+            }
+        }
+    }
+
+    private func stopShiftPollTimer() {
+        shiftPollTimer?.invalidate()
+        shiftPollTimer = nil
     }
 
     private func resetShakeBuffer() {
