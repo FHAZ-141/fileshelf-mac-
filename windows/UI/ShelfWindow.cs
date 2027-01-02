@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -632,7 +633,9 @@ public sealed class ShelfWindow : Window
         {
             if (dragStart is null || e.LeftButton != MouseButtonState.Pressed) return;
             var cur = e.GetPosition(card);
-            if (Math.Hypot(cur.X - dragStart.Value.X, cur.Y - dragStart.Value.Y) >= 5)
+            double dx = cur.X - dragStart.Value.X;
+            double dy = cur.Y - dragStart.Value.Y;
+            if (Math.Sqrt(dx * dx + dy * dy) >= 5)
             {
                 dragStart = null;
                 BeginDragOut(group.Items);
@@ -673,7 +676,9 @@ public sealed class ShelfWindow : Window
                 {
                     if (subStart is null || e.LeftButton != MouseButtonState.Pressed) return;
                     var cur = e.GetPosition(sub);
-                    if (Math.Hypot(cur.X - subStart.Value.X, cur.Y - subStart.Value.Y) >= 5)
+                    double dx = cur.X - subStart.Value.X;
+                    double dy = cur.Y - subStart.Value.Y;
+                    if (Math.Sqrt(dx * dx + dy * dy) >= 5)
                     {
                         subStart = null;
                         BeginDragOut([item]);

@@ -211,7 +211,7 @@ internal static class Win32
     public static List<(IntPtr Handle, Rectangle Bounds)> GetVisibleTopLevelWindows(uint excludeProcessId)
     {
         var result = new List<(IntPtr, Rectangle)>();
-        EnumWindows((hwnd, _) =>
+        EnumWindows((hwnd, lParam) =>
         {
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
             _ = GetWindowThreadProcessId(hwnd, out uint pid);

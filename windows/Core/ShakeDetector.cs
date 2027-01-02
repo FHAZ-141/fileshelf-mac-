@@ -159,7 +159,9 @@ public sealed class ShakeDetector : IDisposable
 
         if (!_hasMovedEnoughForDrag)
         {
-            double dist = Math.Hypot(pt.X - _mouseDownPoint.X, pt.Y - _mouseDownPoint.Y);
+            double mdx = pt.X - _mouseDownPoint.X;
+            double mdy = pt.Y - _mouseDownPoint.Y;
+            double dist = Math.Sqrt(mdx * mdx + mdy * mdy);
             if (dist < 10.0) return;
             _hasMovedEnoughForDrag = true;
         }
@@ -200,7 +202,7 @@ public sealed class ShakeDetector : IDisposable
 
         double dx = pt.X - _segmentAnchor.Value.X;
         double dy = pt.Y - _segmentAnchor.Value.Y;
-        double dist = Math.Hypot(dx, dy);
+        double dist = Math.Sqrt(dx * dx + dy * dy);
         if (dist < MinSegmentPx) return;
 
         var vec = (dx: dx / dist, dy: dy / dist);

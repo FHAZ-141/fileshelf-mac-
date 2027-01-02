@@ -363,7 +363,7 @@ public sealed class ScreenshotOverlayWindow : Window
         var valid = Rectangle.Intersect(new Rectangle(0, 0, _frozenBitmap.Width, _frozenBitmap.Height), rel);
         if (valid.Width < 2 || valid.Height < 2)
             return (Bitmap)_frozenBitmap.Clone();
-        return _frozenBitmap.Clone(valid, PixelFormat.Format32bppArgb);
+        return _frozenBitmap.Clone(valid, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
     }
 
     private void Finish(Bitmap? result)
@@ -382,7 +382,7 @@ public sealed class ScreenshotOverlayWindow : Window
 
     private static Bitmap CaptureVirtualScreen(Rectangle bounds)
     {
-        var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+        var bmp = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
         g.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
         return bmp;
