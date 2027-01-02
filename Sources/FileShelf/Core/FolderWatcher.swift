@@ -49,16 +49,16 @@ final class FolderWatcher {
         guard fd >= 0 else { return }
 
         let initialFiles = Self.snapshotFileNames(in: url)
+        // Dispatch directly on `.main` so Swift 6 @MainActor executor checks always match
+        // and no background thread assertion trap can occur when watched folders change.
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
             eventMask: [.write, .rename],
-            queue: DispatchQueue.global(qos: .utility)
+            queue: DispatchQueue.main
         )
 
         source.setEventHandler { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.handleDirectoryChanged(path: path)
-            }
+            self?.handleDirectoryChanged(path: path)
         }
 
         source.setCancelHandler {

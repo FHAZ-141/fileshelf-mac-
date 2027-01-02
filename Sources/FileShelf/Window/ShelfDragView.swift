@@ -159,11 +159,16 @@ final class ShelfDragView: NSView, NSDraggingSource {
         ) as? [NSFilePromiseReceiver], !receivers.isEmpty {
             if let cacheDir = try? ShelfStore.ensureCacheDirectory() {
                 let batchGroupID = UUID()
+                let storeRef = self.store
+                let queue = self.promiseQueue
                 for receiver in receivers {
-                    receiver.receivePromisedFiles(atDestination: cacheDir, options: [:], operationQueue: promiseQueue) { [weak self] fileURL, error in
-                        guard error == nil else { return }
-                        Task { @MainActor [weak self] in
-                            self?.store.addCachedFile(at: fileURL, intoBatchGroupID: batchGroupID)
+                    Self.receivePromisedFile(
+                        receiver: receiver,
+                        destination: cacheDir,
+                        queue: queue
+                    ) { fileURL in
+                        Task { @MainActor in
+                            storeRef.addCachedFile(at: fileURL, intoBatchGroupID: batchGroupID)
                         }
                     }
                 }
@@ -187,6 +192,20 @@ final class ShelfDragView: NSView, NSDraggingSource {
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) {
         store.isDragTargeted = false
+    }
+
+    // Must be `nonisolated` so Swift 6 does not inject a MainActor executor assertion
+    // into the completion block invoked on the background OperationQueue.
+    private nonisolated static func receivePromisedFile(
+        receiver: NSFilePromiseReceiver,
+        destination: URL,
+        queue: OperationQueue,
+        onReceived: @escaping @Sendable (URL) -> Void
+    ) {
+        receiver.receivePromisedFiles(atDestination: destination, options: [:], operationQueue: queue) { fileURL, error in
+            guard error == nil else { return }
+            onReceived(fileURL)
+        }
     }
 
     // MARK: - Drag Out (NSDraggingSource)

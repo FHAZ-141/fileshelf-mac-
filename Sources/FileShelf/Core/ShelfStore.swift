@@ -725,20 +725,31 @@ final class ShelfStore: ObservableObject {
 
         let size = CGSize(width: 96, height: 96)
         let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+        let itemID = item.id
+
+        Self.requestQuickLookThumbnail(url: url, size: size, scale: scale) { [weak self] cgImage in
+            Task { @MainActor [weak self] in
+                let image = NSImage(cgImage: cgImage, size: size)
+                self?.storeThumbnail(image, for: itemID)
+            }
+        }
+    }
+
+    private nonisolated static func requestQuickLookThumbnail(
+        url: URL,
+        size: CGSize,
+        scale: CGFloat,
+        onImage: @escaping @Sendable (CGImage) -> Void
+    ) {
         let request = QLThumbnailGenerator.Request(
             fileAt: url,
             size: size,
             scale: scale,
             representationTypes: .thumbnail
         )
-
-        let itemID = item.id
-        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] representation, _ in
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, _ in
             guard let cgImage = representation?.cgImage else { return }
-            let image = NSImage(cgImage: cgImage, size: size)
-            Task { @MainActor [weak self] in
-                self?.storeThumbnail(image, for: itemID)
-            }
+            onImage(cgImage)
         }
     }
 
