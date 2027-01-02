@@ -19,6 +19,7 @@ public sealed class ShelfStore
     public bool RemoveAfterDragOut { get; set; } = true;
     public bool IsPinned { get; set; }
     public bool IsDockedToEdge { get; set; }
+    public List<CustomAction> CustomActions { get; set; } = [];
 
     private readonly Dictionary<Guid, ImageSource> _thumbnails = [];
     private readonly LinkedList<Guid> _thumbOrder = [];

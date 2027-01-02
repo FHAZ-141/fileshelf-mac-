@@ -68,18 +68,22 @@ public sealed class SettingsWindow : Window
             {
                 0 => BuildGeneralTab(),
                 1 => BuildHotKeysTab(),
-                _ => BuildFoldersTab()
+                2 => BuildFoldersTab(),
+                _ => BuildCustomActionsTab()
             };
         }
 
         var t0 = FluentUI.MakePillButton("\uE790", "通用与外观", "外观与唤出方式", () => SelectTab(0), height: 30);
-        t0.Margin = new Thickness(0, 0, 8, 0);
-        var t1 = FluentUI.MakePillButton("\uE765", "快捷键与截屏", "全局热键与截屏", () => SelectTab(1), height: 30);
-        t1.Margin = new Thickness(0, 0, 8, 0);
-        var t2 = FluentUI.MakePillButton("\uE8B7", "监控文件夹", "自动落盘入架目录", () => SelectTab(2), height: 30);
+        t0.Margin = new Thickness(0, 0, 6, 0);
+        var t1 = FluentUI.MakePillButton("\uE765", "快捷键", "全局热键与截屏", () => SelectTab(1), height: 30);
+        t1.Margin = new Thickness(0, 0, 6, 0);
+        var t2 = FluentUI.MakePillButton("\uE8B7", "监控目录", "自动落盘入架目录", () => SelectTab(2), height: 30);
+        t2.Margin = new Thickness(0, 0, 6, 0);
+        var t3 = FluentUI.MakePillButton("\uE945", "自定义动作", "PowerShell 脚本动作", () => SelectTab(3), height: 30);
         tabBar.Children.Add(t0);
         tabBar.Children.Add(t1);
         tabBar.Children.Add(t2);
+        tabBar.Children.Add(t3);
 
         DockPanel.SetDock(tabBar, Dock.Top);
         root.Children.Add(tabBar);
@@ -96,6 +100,7 @@ public sealed class SettingsWindow : Window
         var appearanceCard = MakeSectionCard("外观与行为", new UIElement[]
         {
             MakeMaterialRow(),
+            MakeOpacityRow(),
             MakeCheck("开机自动启动 FileShelf", _settings.LaunchAtLogin, v => _settings.LaunchAtLogin = v),
             MakeCheck("拖出成功后自动移除卡片", _settings.Data.RemoveAfterDragOut, v => { _settings.Data.RemoveAfterDragOut = v; _settings.Save(); }),
             MakeCheck("文件处理完变空后自动隐藏架子", _settings.Data.AutoHideWhenEmpty, v => { _settings.Data.AutoHideWhenEmpty = v; _settings.Save(); })
@@ -139,6 +144,45 @@ public sealed class SettingsWindow : Window
         DockPanel.SetDock(matCombo, Dock.Right);
         row.Children.Insert(0, matCombo);
         return row;
+    }
+
+    private UIElement MakeOpacityRow()
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var header = new DockPanel();
+        var valueLabel = new TextBlock
+        {
+            Text = $"{(int)Math.Round(_settings.Data.GlassOpacity * 100)}%",
+            Foreground = FluentUI.SubtleTextBrush,
+            FontSize = 11.5
+        };
+        DockPanel.SetDock(valueLabel, Dock.Right);
+        header.Children.Add(valueLabel);
+        header.Children.Add(new TextBlock
+        {
+            Text = "玻璃磨砂浓度",
+            Foreground = System.Windows.Media.Brushes.White,
+            FontSize = 12
+        });
+        panel.Children.Add(header);
+
+        var slider = new Slider
+        {
+            Minimum = 0.25,
+            Maximum = 0.92,
+            Value = _settings.Data.GlassOpacity,
+            TickFrequency = 0.02,
+            IsSnapToTickEnabled = true,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        slider.ValueChanged += (_, e) =>
+        {
+            valueLabel.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
+            _settings.Data.GlassOpacity = e.NewValue;
+            _settings.Save();
+        };
+        panel.Children.Add(slider);
+        return panel;
     }
 
     private UIElement BuildHotKeysTab()
@@ -214,6 +258,75 @@ public sealed class SettingsWindow : Window
 
         panel.Children.Add(MakeSectionCard("自定义监控目录", new UIElement[] { list, btnRow }));
         return panel;
+    }
+
+    private UIElement BuildCustomActionsTab()
+    {
+        var panel = new StackPanel();
+        var list = new System.Windows.Controls.ListBox
+        {
+            Height = 90,
+            Margin = new Thickness(0, 2, 0, 8),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 255, 255, 255)),
+            Foreground = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(0)
+        };
+        void Refresh()
+        {
+            list.Items.Clear();
+            foreach (var a in _settings.Data.CustomActions)
+                list.Items.Add($"{a.Name}  —  {a.Command}");
+        }
+        Refresh();
+
+        var rmBtn = FluentUI.MakePillButton("\uE74D", "删除选中", "删除选中的自定义动作", () =>
+        {
+            int idx = list.SelectedIndex;
+            if (idx >= 0 && idx < _settings.Data.CustomActions.Count)
+            {
+                _settings.Data.CustomActions.RemoveAt(idx);
+                _settings.Save();
+                Refresh();
+            }
+        }, destructive: true, height: 26);
+
+        panel.Children.Add(MakeSectionCard("已配置 PowerShell 动作", new UIElement[] { list, rmBtn }));
+
+        var nameBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 2, 0, 6), ToolTip = "动作名称" };
+        var cmdBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 2, 0, 6), ToolTip = "PowerShell 命令，支持 {file} / {files} / {dir}" };
+        var extBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 2, 0, 8), ToolTip = "限定扩展名（如 mp4,mov，留空=全部）" };
+
+        var addBtn = FluentUI.MakePillButton("\uE710", "添加动作（输出文本自动复制入架）", "新增 PowerShell 自定义动作", () =>
+        {
+            var n = nameBox.Text.Trim();
+            var c = cmdBox.Text.Trim();
+            if (string.IsNullOrEmpty(n) || string.IsNullOrEmpty(c)) return;
+            _settings.Data.CustomActions.Add(new CustomAction
+            {
+                Name = n,
+                Command = c,
+                FileExtensions = extBox.Text.Trim(),
+                OutputMode = CustomActionOutputMode.CopyAndAddText
+            });
+            _settings.Save();
+            nameBox.Text = "";
+            cmdBox.Text = "";
+            extBox.Text = "";
+            Refresh();
+        }, height: 27);
+
+        panel.Children.Add(MakeSectionCard("新增动作（名称 / 命令 / 后缀）", new UIElement[]
+        {
+            new TextBlock { Text = "名称：", Foreground = FluentUI.SubtleTextBrush, FontSize = 11 },
+            nameBox,
+            new TextBlock { Text = "PowerShell 命令（支持 {file} / {dir}）：", Foreground = FluentUI.SubtleTextBrush, FontSize = 11 },
+            cmdBox,
+            new TextBlock { Text = "限定后缀（留空=全部）：", Foreground = FluentUI.SubtleTextBrush, FontSize = 11 },
+            extBox,
+            addBtn
+        }));
+
+        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
     private static UIElement MakeSectionCard(string title, IEnumerable<UIElement> children)

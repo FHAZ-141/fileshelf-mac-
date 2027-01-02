@@ -155,6 +155,7 @@ final class ShelfStore: ObservableObject {
     @Published var isPinned: Bool = false
     @Published var isDockedToEdge: Bool = false
     @Published var materialStyle: ShelfMaterialStyle = .crispGlass
+    @Published var customActions: [CustomAction] = []
     @Published private(set) var thumbnails: [UUID: NSImage] = [:]
 
     private var thumbnailOrder: [UUID] = []

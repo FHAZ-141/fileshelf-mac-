@@ -332,6 +332,63 @@ public static class FileActions
         });
     }
 
+    public static void RunCustomAction(CustomAction action, IEnumerable<ShelfItem> items, ShelfStore store)
+    {
+        var paths = items.Where(i => i.HasValidFile && i.FilePath is not null).Select(i => i.FilePath!).ToList();
+        if (paths.Count == 0 || string.IsNullOrWhiteSpace(action.Command)) return;
+
+        string firstEsc = paths[0].Replace("'", "''");
+        string dirEsc = (Path.GetDirectoryName(paths[0]) ?? "").Replace("'", "''");
+        string allEsc = string.Join(" ", paths.Select(p => $"'{p.Replace("'", "''")}'"));
+        string script = action.Command
+            .Replace("{files}", allEsc)
+            .Replace("{file}", firstEsc)
+            .Replace("{dir}", dirEsc);
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{script.Replace("\"", "\\\"")}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc is null) return;
+                string stdout = proc.StandardOutput.ReadToEnd().Trim();
+                proc.WaitForExit();
+                if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout)) return;
+
+                if (action.OutputMode == CustomActionOutputMode.CopyAndAddText)
+                {
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        try { System.Windows.Clipboard.SetText(stdout); } catch { }
+                        store.AddPlainText(stdout);
+                    });
+                }
+                else if (action.OutputMode == CustomActionOutputMode.AddOutputFiles)
+                {
+                    var outFiles = stdout
+                        .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Where(p => File.Exists(p) || Directory.Exists(p))
+                        .ToList();
+                    if (outFiles.Count > 0)
+                    {
+                        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                            store.AddLocalFiles(outFiles));
+                    }
+                }
+            }
+            catch { }
+        });
+    }
+
     private static OcrEngine? CreateOcrEngine()
     {
         try

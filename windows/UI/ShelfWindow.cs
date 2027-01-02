@@ -37,6 +37,7 @@ public sealed class ShelfWindow : Window
     private readonly DispatcherTimer _hideTimer;
 
     private ShelfMaterialStyle _materialStyle = ShelfMaterialStyle.CrispGlass;
+    private double _glassOpacity = 0.66;
     private ShelfDockEdge? _dockedEdge;
     private bool _openedByDragGesture;
     private bool _hadItemsSinceShown;
@@ -116,9 +117,10 @@ public sealed class ShelfWindow : Window
         RebuildContent();
     }
 
-    public void SetMaterialStyle(ShelfMaterialStyle style)
+    public void SetMaterialStyle(ShelfMaterialStyle style, double glassOpacity = 0.66)
     {
         _materialStyle = style;
+        _glassOpacity = Math.Clamp(glassOpacity, 0.25, 0.92);
         ApplyBackdrop();
     }
 
@@ -135,19 +137,20 @@ public sealed class ShelfWindow : Window
         int corner = _dockedEdge is null ? Win32.DWMWCP_ROUND : Win32.DWMWCP_ROUNDSMALL;
         _outerBorder.CornerRadius = new CornerRadius(_dockedEdge is null ? 16 : 7);
 
+        byte alpha = (byte)Math.Round(Math.Clamp(_glassOpacity, 0.25, 0.92) * 255);
         switch (_materialStyle)
         {
             case ShelfMaterialStyle.PureTranslucent:
                 Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_DISABLE, darkMode: true, cornerPreference: corner);
-                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(228, 18, 20, 26));
+                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)Math.Max((int)alpha, 180), 18, 20, 26));
                 break;
             case ShelfMaterialStyle.MicaGlass:
                 Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_MAINWINDOW, darkMode: true, cornerPreference: corner);
-                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(148, 20, 22, 28));
+                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)Math.Min((int)alpha, 185), 20, 22, 28));
                 break;
             default:
                 Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_TRANSIENTWINDOW, darkMode: true, cornerPreference: corner);
-                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(168, 20, 22, 28));
+                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, 20, 22, 28));
                 break;
         }
     }
@@ -804,9 +807,11 @@ public sealed class ShelfWindow : Window
     private UIElement BuildRightRail()
     {
         var all = _store.AllItems;
-        bool hasFiles = all.Any(i => i.HasValidFile);
+        var filePaths = all.Where(i => i.HasValidFile && i.FilePath is not null).Select(i => i.FilePath!).ToList();
+        bool hasFiles = filePaths.Count > 0;
         var images = all.Where(i => i.IsImage).ToList();
         bool hasImages = images.Count > 0;
+        var matchingActions = hasFiles ? _store.CustomActions.Where(a => a.Matches(filePaths)).ToList() : [];
 
         var stack = new StackPanel();
         void AddRail(string glyph, string label, string help, Action onClick, bool destructive = false)
@@ -830,7 +835,22 @@ public sealed class ShelfWindow : Window
         }
 
         if (hasFiles)
+        {
             AddRail("\uE7B8", "打包", "一键打包为 ZIP", () => FileActions.CreateZipArchive(all, _store));
+            if (matchingActions.Count > 0)
+            {
+                AddRail("\uE945", "动作 ▾", "运行自定义 PowerShell 动作", () =>
+                {
+                    var menu = new ContextMenu();
+                    foreach (var act in matchingActions)
+                    {
+                        var captured = act;
+                        AddMenuItem(menu, captured.Name, () => FileActions.RunCustomAction(captured, all, _store));
+                    }
+                    menu.IsOpen = true;
+                });
+            }
+        }
 
         AddRail("\uE8C8", "复制", "复制全部到剪贴板", () => FileActions.CopyToClipboard(all));
         AddRail("\uE74D", "清空", "清空全部", () => _store.ClearAll(), destructive: true);

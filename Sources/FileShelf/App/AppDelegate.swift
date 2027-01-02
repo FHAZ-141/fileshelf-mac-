@@ -185,8 +185,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shakeDetector.apply(settings: settings)
         store.removeAfterDragOut = settings.removeAfterDragOut
         store.materialStyle = settings.materialStyle
+        store.customActions = settings.customActions
         shelfPanel?.autoHideWhenEmpty = settings.autoHideWhenEmpty
         shelfPanel?.materialStyle = settings.materialStyle
+        shelfPanel?.crystalOpacity = settings.crystalOpacity
 
         shiftTriggerItem?.state = settings.shiftTriggerEnabled ? .on : .off
         shakeTriggerItem?.state = settings.shakeEnabled ? .on : .off

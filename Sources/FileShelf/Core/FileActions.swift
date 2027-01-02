@@ -478,6 +478,82 @@ enum FileActions {
         }
     }
 
+    static func runCustomAction(_ action: CustomAction, items: [ShelfItem], store: ShelfStore) {
+        let urls = validFileURLs(from: items)
+        guard !urls.isEmpty else { return }
+        let paths = urls.map(\.path)
+        let cmd = action.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let proc = Process()
+            let stdoutPipe = Pipe()
+            proc.standardOutput = stdoutPipe
+            proc.standardError = Pipe()
+
+            switch action.kind {
+            case .shellCommand:
+                proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                // Pass file paths as positional args ("$1", "$@") and also support {file}/{dir} placeholders.
+                let firstQuoted = shellQuote(paths[0])
+                let dirQuoted = shellQuote(urls[0].deletingLastPathComponent().path)
+                let allQuoted = paths.map(shellQuote).joined(separator: " ")
+                let expanded = cmd
+                    .replacingOccurrences(of: "{files}", with: allQuoted)
+                    .replacingOccurrences(of: "{file}", with: firstQuoted)
+                    .replacingOccurrences(of: "{dir}", with: dirQuoted)
+                // `zsh -c <script> <arg0> <arg1...>` sets `$1`, `$2`, `"$@"` to the selected file paths.
+                proc.arguments = ["-c", expanded, "fileshelf-action"] + paths
+
+            case .appleShortcut:
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+                var args = ["run", cmd]
+                for p in paths {
+                    args.append(contentsOf: ["-i", p])
+                }
+                proc.arguments = args
+            }
+
+            do {
+                try proc.run()
+                let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                guard proc.terminationStatus == 0 else { return }
+
+                let output = String(data: data, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !output.isEmpty else { return }
+
+                switch action.outputMode {
+                case .none:
+                    break
+                case .copyAndAddText:
+                    Task { @MainActor in
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString(output, forType: .string)
+                        store.addPlainText(output)
+                    }
+                case .addOutputFiles:
+                    let outURLs = output
+                        .split(whereSeparator: \.isNewline)
+                        .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { FileManager.default.fileExists(atPath: $0) }
+                        .map { URL(fileURLWithPath: $0) }
+                    if !outURLs.isEmpty {
+                        Task { @MainActor in
+                            store.addLocalFiles(outURLs)
+                        }
+                    }
+                }
+            } catch {}
+        }
+    }
+
+    private nonisolated static func shellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     private static func validFileURLs(from items: [ShelfItem]) -> [URL] {
         items.compactMap { item -> URL? in
             guard !item.isMissing, let url = item.fileURL,

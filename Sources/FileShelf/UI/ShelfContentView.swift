@@ -401,9 +401,11 @@ struct ShelfContentView: View {
 
     private var rightActionRail: some View {
         let allItems = store.allItems
-        let hasFiles = allItems.contains { !$0.isMissing && $0.fileURL != nil }
+        let fileURLs = allItems.compactMap { !$0.isMissing ? $0.fileURL : nil }
+        let hasFiles = !fileURLs.isEmpty
         let imageItems = allItems.filter { FileActions.isImageItem($0) }
         let hasImages = !imageItems.isEmpty
+        let matchingActions = hasFiles ? store.customActions.filter { $0.matches(urls: fileURLs) } : []
 
         return VStack(spacing: 5) {
             if hasFiles {
@@ -483,6 +485,41 @@ struct ShelfContentView: View {
 
                 railButton(icon: "paperplane", label: "隔空", help: "通过 AirDrop 分享") {
                     FileActions.shareViaAirDrop(items: allItems)
+                }
+
+                if !matchingActions.isEmpty {
+                    Menu {
+                        ForEach(matchingActions) { action in
+                            Button {
+                                FileActions.runCustomAction(action, items: allItems, store: store)
+                            } label: {
+                                Label(
+                                    action.name,
+                                    systemImage: action.kind == .appleShortcut ? "square.stack.3d.up" : "terminal"
+                                )
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 11, weight: .medium))
+                                .frame(width: 14)
+                            Text("动作")
+                                .font(.system(size: 11, weight: .medium))
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .semibold))
+                                .opacity(0.65)
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 9)
+                        .frame(height: 27)
+                        .frame(maxWidth: .infinity)
+                        .background(surfaceFill(normal: 0.10), in: Capsule())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .help("运行自定义脚本 / 快捷指令")
                 }
             }
 
@@ -830,6 +867,18 @@ private struct ShelfGroupRow: View {
                     FileActions.shareViaAirDrop(items: items)
                 } label: {
                     Label("AirDrop 分享", systemImage: "paperplane")
+                }
+
+                let rowURLs = items.compactMap { !$0.isMissing ? $0.fileURL : nil }
+                let rowActions = store.customActions.filter { $0.matches(urls: rowURLs) }
+                if !rowActions.isEmpty {
+                    Menu("自定义动作") {
+                        ForEach(rowActions) { action in
+                            Button(action.name) {
+                                FileActions.runCustomAction(action, items: items, store: store)
+                            }
+                        }
+                    }
                 }
 
                 Divider()

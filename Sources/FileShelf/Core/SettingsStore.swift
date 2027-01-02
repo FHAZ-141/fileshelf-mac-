@@ -71,6 +71,64 @@ enum ScreenshotMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum CustomActionKind: String, CaseIterable, Identifiable, Codable, Sendable {
+    case shellCommand
+    case appleShortcut
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .shellCommand: return "Shell 脚本 (zsh)"
+        case .appleShortcut: return "macOS 快捷指令"
+        }
+    }
+}
+
+enum CustomActionOutputMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case none
+    case copyAndAddText
+    case addOutputFiles
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: return "仅后台执行"
+        case .copyAndAddText: return "输出文本复制并入架"
+        case .addOutputFiles: return "输出文件路径自动入架"
+        }
+    }
+}
+
+struct CustomAction: Identifiable, Codable, Equatable, Sendable {
+    var id: UUID = UUID()
+    var name: String
+    var kind: CustomActionKind
+    var command: String
+    var fileExtensions: String = "" // Comma-separated e.g. "png,jpg"; empty = all files
+    var outputMode: CustomActionOutputMode = .copyAndAddText
+
+    func matches(urls: [URL]) -> Bool {
+        let allowed = fileExtensions
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+            .filter { !$0.isEmpty }
+        guard !allowed.isEmpty else { return !urls.isEmpty }
+        return urls.contains { allowed.contains($0.pathExtension.lowercased()) }
+    }
+
+    static let defaultPresets: [CustomAction] = [
+        CustomAction(
+            name: "计算 SHA-256",
+            kind: .shellCommand,
+            command: "/usr/bin/shasum -a 256 \"$@\"",
+            fileExtensions: "",
+            outputMode: .copyAndAddText
+        )
+    ]
+}
+
 @MainActor
 final class SettingsStore: ObservableObject {
     private enum Keys {
@@ -85,6 +143,8 @@ final class SettingsStore: ObservableObject {
         static let removeAfterDragOut = "fileshelf.removeAfterDragOut"
         static let autoHideWhenEmpty = "fileshelf.autoHideWhenEmpty"
         static let materialStyle = "fileshelf.materialStyle"
+        static let crystalOpacity = "fileshelf.crystalOpacity"
+        static let customActions = "fileshelf.customActions"
         static let lastScreenshotMode = "fileshelf.lastScreenshotMode"
         static let copyScreenshotToClipboard = "fileshelf.copyScreenshotToClipboard"
         static let toggleShelfHotKey = "fileshelf.hotKey.toggleShelf"
@@ -131,6 +191,12 @@ final class SettingsStore: ObservableObject {
     }
     @Published var materialStyle: ShelfMaterialStyle {
         didSet { defaults.set(materialStyle.rawValue, forKey: Keys.materialStyle); onChanged?() }
+    }
+    @Published var crystalOpacity: Double {
+        didSet { defaults.set(crystalOpacity, forKey: Keys.crystalOpacity); onChanged?() }
+    }
+    @Published var customActions: [CustomAction] {
+        didSet { saveCustomActions(customActions); onChanged?() }
     }
 
     @Published var lastScreenshotMode: ScreenshotMode {
@@ -192,6 +258,8 @@ final class SettingsStore: ObservableObject {
         self.autoHideWhenEmpty = defaults.object(forKey: Keys.autoHideWhenEmpty) as? Bool ?? true
         let rawMaterial = defaults.string(forKey: Keys.materialStyle) ?? ShelfMaterialStyle.crispGlass.rawValue
         self.materialStyle = ShelfMaterialStyle(rawValue: rawMaterial) ?? .crispGlass
+        self.crystalOpacity = defaults.object(forKey: Keys.crystalOpacity) as? Double ?? 0.56
+        self.customActions = Self.loadCustomActions(defaults: defaults) ?? CustomAction.defaultPresets
 
         let rawMode = defaults.string(forKey: Keys.lastScreenshotMode) ?? ScreenshotMode.area.rawValue
         self.lastScreenshotMode = ScreenshotMode(rawValue: rawMode) ?? .area
@@ -282,6 +350,14 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    func addCustomAction(_ action: CustomAction) {
+        customActions.append(action)
+    }
+
+    func removeCustomAction(id: UUID) {
+        customActions.removeAll { $0.id == id }
+    }
+
     func resetToDefaults() {
         shakeEnabled = true
         applyShakePreset(.medium)
@@ -292,11 +368,23 @@ final class SettingsStore: ObservableObject {
         removeAfterDragOut = true
         autoHideWhenEmpty = true
         materialStyle = .crispGlass
+        crystalOpacity = 0.56
         lastScreenshotMode = .area
         copyScreenshotToClipboard = true
         toggleShelfHotKey = .defaultToggleShelf
         screenshotHotKey = .defaultScreenshot
         clipboardHotKey = .defaultImportClipboard
+    }
+
+    private func saveCustomActions(_ actions: [CustomAction]) {
+        if let data = try? JSONEncoder().encode(actions) {
+            defaults.set(data, forKey: Keys.customActions)
+        }
+    }
+
+    private static func loadCustomActions(defaults: UserDefaults) -> [CustomAction]? {
+        guard let data = defaults.data(forKey: Keys.customActions) else { return nil }
+        return try? JSONDecoder().decode([CustomAction].self, from: data)
     }
 
     private func saveHotKey(_ binding: HotKeyBinding, forKey key: String) {

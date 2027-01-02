@@ -54,6 +54,12 @@ final class ShelfPanel: NSPanel {
         }
     }
 
+    var crystalOpacity: Double = 0.56 {
+        didSet {
+            legacyEffectView?.alphaValue = CGFloat(min(max(crystalOpacity, 0.20), 0.90))
+        }
+    }
+
     init(
         store: ShelfStore,
         onPinImage: @escaping (URL) -> Void,
@@ -230,7 +236,7 @@ final class ShelfPanel: NSPanel {
                 fx.blendingMode = .behindWindow
                 fx.state = .active
                 fx.isEmphasized = false
-                fx.alphaValue = 0.56
+                fx.alphaValue = CGFloat(min(max(self.crystalOpacity, 0.20), 0.90))
                 fx.translatesAutoresizingMaskIntoConstraints = false
                 host.addSubview(fx)
                 NSLayoutConstraint.activate([
@@ -610,12 +616,15 @@ final class ShelfPanel: NSPanel {
 
         // Compute tight height from BOTH left rows and right visible actions so there is zero empty fog!
         let allItems = store.allItems
-        let hasFiles = allItems.contains { !$0.isMissing && $0.fileURL != nil }
+        let fileURLs = allItems.compactMap { !$0.isMissing ? $0.fileURL : nil }
+        let hasFiles = !fileURLs.isEmpty
         let hasImages = allItems.contains { FileActions.isImageItem($0) }
+        let hasMatchingActions = hasFiles && store.customActions.contains { $0.matches(urls: fileURLs) }
 
         var rightButtonCount = 2 // 复制 + 清空
         if hasFiles { rightButtonCount += 3 } // 预览 + 打包 + 隔空
         if hasImages { rightButtonCount += 3 } // OCR + 贴图 + 图片
+        if hasMatchingActions { rightButtonCount += 1 } // 动作
         let rightContentHeight = CGFloat(rightButtonCount) * 32.0 + 20.0
 
         var leftContentHeight: CGFloat = 16

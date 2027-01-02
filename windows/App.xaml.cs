@@ -136,10 +136,11 @@ public partial class App : System.Windows.Application
         var d = _settings.Data;
         _shakeDetector?.ApplySettings(d);
         _store.RemoveAfterDragOut = d.RemoveAfterDragOut;
+        _store.CustomActions = d.CustomActions;
         if (_shelfWindow is not null)
         {
             _shelfWindow.AutoHideWhenEmpty = d.AutoHideWhenEmpty;
-            _shelfWindow.SetMaterialStyle(d.MaterialStyle);
+            _shelfWindow.SetMaterialStyle(d.MaterialStyle, d.GlassOpacity);
         }
     }
 

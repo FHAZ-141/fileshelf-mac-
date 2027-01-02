@@ -4,6 +4,35 @@ using Microsoft.Win32;
 
 namespace FileShelf.Core;
 
+public enum CustomActionOutputMode
+{
+    None,
+    CopyAndAddText,
+    AddOutputFiles
+}
+
+public sealed class CustomAction
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Command { get; set; } = "";
+    public string FileExtensions { get; set; } = "";
+    public CustomActionOutputMode OutputMode { get; set; } = CustomActionOutputMode.CopyAndAddText;
+
+    public bool Matches(IEnumerable<string> filePaths)
+    {
+        var paths = filePaths.ToList();
+        if (paths.Count == 0) return false;
+        var allowed = FileExtensions
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => e.TrimStart('.').ToLowerInvariant())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .ToHashSet();
+        if (allowed.Count == 0) return true;
+        return paths.Any(p => allowed.Contains(Path.GetExtension(p).TrimStart('.').ToLowerInvariant()));
+    }
+}
+
 public sealed class SettingsData
 {
     public bool ShiftTriggerEnabled { get; set; } = true;
@@ -19,6 +48,17 @@ public sealed class SettingsData
     public bool RemoveAfterDragOut { get; set; } = true;
     public bool AutoHideWhenEmpty { get; set; } = true;
     public ShelfMaterialStyle MaterialStyle { get; set; } = ShelfMaterialStyle.CrispGlass;
+    public double GlassOpacity { get; set; } = 0.66;
+    public List<CustomAction> CustomActions { get; set; } =
+    [
+        new CustomAction
+        {
+            Name = "计算 SHA-256",
+            Command = "(Get-FileHash -Algorithm SHA256 -LiteralPath '{file}').Hash",
+            FileExtensions = "",
+            OutputMode = CustomActionOutputMode.CopyAndAddText
+        }
+    ];
 
     public ScreenshotMode LastScreenshotMode { get; set; } = ScreenshotMode.Area;
     public bool CopyScreenshotToClipboard { get; set; } = true;

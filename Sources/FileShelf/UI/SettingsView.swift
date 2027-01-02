@@ -6,6 +6,11 @@ struct SettingsView: View {
     let onCheckForUpdates: () -> Void
 
     @State private var showAdvanced = false
+    @State private var newActionName = ""
+    @State private var newActionKind: CustomActionKind = .shellCommand
+    @State private var newActionCommand = ""
+    @State private var newActionExtensions = ""
+    @State private var newActionOutput: CustomActionOutputMode = .copyAndAddText
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,6 +29,11 @@ struct SettingsView: View {
                     .tabItem {
                         Label("监控文件夹", systemImage: "folder.badge.gearshape")
                     }
+
+                customActionsTab
+                    .tabItem {
+                        Label("自定义动作", systemImage: "bolt.fill")
+                    }
             }
             .padding(.top, 10)
             .padding(.horizontal, 14)
@@ -32,7 +42,7 @@ struct SettingsView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
         }
-        .frame(width: 480, height: 430)
+        .frame(width: 500, height: 460)
     }
 
     // MARK: - Tab 1: General & Liquid Glass Appearance
@@ -53,6 +63,16 @@ struct SettingsView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 220)
+                    }
+
+                    if settings.materialStyle == .crispGlass {
+                        sliderRow(
+                            title: "水晶磨砂浓度",
+                            valueText: "\(Int((settings.crystalOpacity * 100).rounded()))%",
+                            value: $settings.crystalOpacity,
+                            range: 0.20...0.88,
+                            step: 0.02
+                        )
                     }
 
                     Toggle("登录 macOS 时自动启动 FileShelf", isOn: $settings.launchAtLogin)
@@ -261,6 +281,156 @@ struct SettingsView: View {
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
+    }
+
+    // MARK: - Tab 4: Custom Actions (Shell & Apple Shortcuts)
+
+    private var customActionsTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionCard(title: "已配置动作（在架子右侧「动作 ▾」中一键触发）", icon: "bolt.fill") {
+                    if settings.customActions.isEmpty {
+                        Text("暂无自定义动作，可在下方新增 Shell 脚本或 macOS 快捷指令")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 8)
+                    } else {
+                        VStack(spacing: 6) {
+                            ForEach(settings.customActions) { action in
+                                HStack(spacing: 8) {
+                                    Image(systemName: action.kind == .appleShortcut ? "square.stack.3d.up" : "terminal")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 16)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(action.name)
+                                                .font(.system(size: 12, weight: .medium))
+                                            if !action.fileExtensions.isEmpty {
+                                                Text(action.fileExtensions)
+                                                    .font(.system(size: 10, design: .monospaced))
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Color.primary.opacity(0.08), in: Capsule())
+                                            }
+                                        }
+                                        Text(action.command)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer()
+                                    Button {
+                                        settings.removeCustomAction(id: action.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.red.opacity(0.8))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
+                }
+
+                sectionCard(title: "新增自定义动作", icon: "plus.circle") {
+                    HStack(spacing: 8) {
+                        TextField("动作名称（如：视频转 GIF）", text: $newActionName)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12))
+                        Picker("", selection: $newActionKind) {
+                            ForEach(CustomActionKind.allCases) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 145)
+                    }
+
+                    TextField(
+                        newActionKind == .appleShortcut
+                            ? "输入「快捷指令」App 中的准确指令名称"
+                            : "Shell 命令（\"$@\" 为选中文件路径，支持 {file} / {dir}）",
+                        text: $newActionCommand
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11.5, design: .monospaced))
+
+                    HStack(spacing: 8) {
+                        TextField("限定后缀（留空=全部，如 mp4,mov）", text: $newActionExtensions)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5))
+
+                        Picker("", selection: $newActionOutput) {
+                            ForEach(CustomActionOutputMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 165)
+                    }
+
+                    HStack(spacing: 6) {
+                        Menu("插入模板") {
+                            Button("计算 SHA-256") {
+                                newActionName = "计算 SHA-256"
+                                newActionKind = .shellCommand
+                                newActionCommand = "/usr/bin/shasum -a 256 \"$@\""
+                                newActionExtensions = ""
+                                newActionOutput = .copyAndAddText
+                            }
+                            Button("视频转 GIF (需 ffmpeg)") {
+                                newActionName = "视频转 GIF"
+                                newActionKind = .shellCommand
+                                newActionCommand = "out=\"${1%.*}.gif\"; ffmpeg -y -i \"$1\" -vf \"fps=12,scale=640:-1:flags=lanczos\" \"$out\" && echo \"$out\""
+                                newActionExtensions = "mp4,mov,mkv"
+                                newActionOutput = .addOutputFiles
+                            }
+                            Button("统计文本行数 / 字数") {
+                                newActionName = "统计字数"
+                                newActionKind = .shellCommand
+                                newActionCommand = "wc -l -w -c \"$@\""
+                                newActionExtensions = "txt,md,swift,py,js,json"
+                                newActionOutput = .copyAndAddText
+                            }
+                        }
+                        .controlSize(.small)
+
+                        Spacer()
+
+                        Button("添加动作") {
+                            let name = newActionName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let cmd = newActionCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !name.isEmpty, !cmd.isEmpty else { return }
+                            settings.addCustomAction(
+                                CustomAction(
+                                    name: name,
+                                    kind: newActionKind,
+                                    command: cmd,
+                                    fileExtensions: newActionExtensions.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    outputMode: newActionOutput
+                                )
+                            )
+                            newActionName = ""
+                            newActionCommand = ""
+                            newActionExtensions = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(
+                            newActionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                            newActionCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
+                    }
+                }
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 4)
+        }
     }
 
     // MARK: - Section Card & Footer Helpers
