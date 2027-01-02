@@ -63,6 +63,7 @@ jobs:
             -r win-x64 `
             --self-contained false `
             -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=false `
             -p:Version=${{ steps.ver.outputs.version }} `
             -o windows/dist/lite
           Copy-Item windows/dist/lite/FileShelf.exe "windows/dist/FileShelf-${{ steps.ver.outputs.version }}-win-x64-lite.exe"
