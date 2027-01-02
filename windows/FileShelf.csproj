@@ -10,9 +10,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>FileShelf</AssemblyName>
     <RootNamespace>FileShelf</RootNamespace>
-    <Version>0.4.3</Version>
-    <FileVersion>0.4.3.0</FileVersion>
-    <AssemblyVersion>0.4.3.0</AssemblyVersion>
+    <Version>0.4.4</Version>
+    <FileVersion>0.4.4.0</FileVersion>
+    <AssemblyVersion>0.4.4.0</AssemblyVersion>
     <Product>FileShelf</Product>
     <Description>Lightweight floating drag-and-drop file shelf for Windows 10/11</Description>
     <PublishSingleFile>true</PublishSingleFile>

@@ -31,6 +31,7 @@ public sealed class ScreenshotOverlayWindow : Window
 
     private System.Windows.Point? _dragStart;
     private Rect _currentRect;
+    private IntPtr _hoveredWindowHandle;
     private Rectangle? _hoveredWindowRect;
 
     public ScreenshotOverlayWindow(
@@ -246,10 +247,26 @@ public sealed class ScreenshotOverlayWindow : Window
         else if (_mode == ScreenshotMode.Window)
         {
             UpdateHoveredWindow();
-            if (_hoveredWindowRect is { } rect)
+            if (_hoveredWindowHandle != IntPtr.Zero)
+            {
+                // Prefer off-screen PrintWindow capture so overlapping windows above the target
+                // are not captured, with automatic fallback to frozen desktop crop.
+                var captured = Win32.CaptureWindowPenetrating(_hoveredWindowHandle);
+                if (captured is not null)
+                    Finish(captured);
+                else if (_hoveredWindowRect is { } rect)
+                    Finish(CropPhysicalRect(rect));
+                else
+                    Finish(CropCurrentMonitor());
+            }
+            else if (_hoveredWindowRect is { } rect)
+            {
                 Finish(CropPhysicalRect(rect));
+            }
             else
+            {
                 Finish(CropCurrentMonitor());
+            }
         }
         else if (_mode == ScreenshotMode.Fullscreen)
         {
@@ -327,6 +344,7 @@ public sealed class ScreenshotOverlayWindow : Window
         if (!Win32.GetCursorPos(out var pt)) return;
         var p = new System.Drawing.Point(pt.X, pt.Y);
         var match = _windows.FirstOrDefault(w => w.Bounds.Contains(p));
+        _hoveredWindowHandle = match.Handle;
         _hoveredWindowRect = match.Handle != IntPtr.Zero ? match.Bounds : null;
     }
 

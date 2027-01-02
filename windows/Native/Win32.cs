@@ -13,9 +13,11 @@ internal static class Win32
     public const int WS_EX_TOPMOST = 0x00000008;
 
     // DWM Attributes (Windows 11 Build 22000 / 22621+)
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    public const uint PW_RENDERFULLCONTENT = 0x00000002;
 
     public const int DWMWCP_ROUND = 2;
     public const int DWMWCP_ROUNDSMALL = 3;
@@ -118,6 +120,13 @@ internal static class Win32
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT pvAttribute, int cbAttribute);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
 
@@ -208,6 +217,66 @@ internal static class Win32
         _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
     }
 
+    public static Rectangle GetShadowlessWindowBounds(IntPtr hwnd)
+    {
+        if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var dwmRect, Marshal.SizeOf<RECT>()) == 0 &&
+            dwmRect.Width > 0 && dwmRect.Height > 0)
+        {
+            return new Rectangle(dwmRect.Left, dwmRect.Top, dwmRect.Width, dwmRect.Height);
+        }
+        if (GetWindowRect(hwnd, out var rect))
+        {
+            return new Rectangle(rect.Left, rect.Top, rect.Width, rect.Height);
+        }
+        return Rectangle.Empty;
+    }
+
+    /// Captures a single window directly off-screen via PrintWindow (penetrating any occluding windows above it)
+    /// and trims invisible DWM drop-shadow margins for a crisp edge-to-edge capture.
+    public static Bitmap? CaptureWindowPenetrating(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var rawRect)) return null;
+        if (rawRect.Width < 2 || rawRect.Height < 2) return null;
+
+        var fullBmp = new Bitmap(rawRect.Width, rawRect.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        bool ok;
+        using (var g = Graphics.FromImage(fullBmp))
+        {
+            IntPtr hdc = g.GetHdc();
+            try
+            {
+                ok = PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT);
+            }
+            finally
+            {
+                g.ReleaseHdc(hdc);
+            }
+        }
+
+        if (!ok)
+        {
+            fullBmp.Dispose();
+            return null;
+        }
+
+        // Trim invisible DWM border/shadow margins if DWMWA_EXTENDED_FRAME_BOUNDS is smaller.
+        var ext = GetShadowlessWindowBounds(hwnd);
+        if (ext.Width >= 2 && ext.Height >= 2)
+        {
+            var crop = Rectangle.Intersect(
+                new Rectangle(0, 0, fullBmp.Width, fullBmp.Height),
+                new Rectangle(ext.Left - rawRect.Left, ext.Top - rawRect.Top, ext.Width, ext.Height));
+            if (crop.Width >= 2 && crop.Height >= 2 && (crop.Width != fullBmp.Width || crop.Height != fullBmp.Height))
+            {
+                var trimmed = fullBmp.Clone(crop, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                fullBmp.Dispose();
+                return trimmed;
+            }
+        }
+
+        return fullBmp;
+    }
+
     public static List<(IntPtr Handle, Rectangle Bounds)> GetVisibleTopLevelWindows(uint excludeProcessId)
     {
         var result = new List<(IntPtr, Rectangle)>();
@@ -216,9 +285,9 @@ internal static class Win32
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
             _ = GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == excludeProcessId) return true;
-            if (!GetWindowRect(hwnd, out var rect)) return true;
-            if (rect.Width < 50 || rect.Height < 50) return true;
-            result.Add((hwnd, new Rectangle(rect.Left, rect.Top, rect.Width, rect.Height)));
+            var bounds = GetShadowlessWindowBounds(hwnd);
+            if (bounds.Width < 50 || bounds.Height < 50) return true;
+            result.Add((hwnd, bounds));
             return true;
         }, IntPtr.Zero);
         return result;

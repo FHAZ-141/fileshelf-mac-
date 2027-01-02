@@ -3,10 +3,10 @@ import CoreGraphics
 import SwiftUI
 
 enum ScreenshotCaptureTarget: Sendable {
-    case frozenImage(CGImage)   // Already cropped/captured from instant freeze-frame
-    case rect(CGRect)           // Live fallback: CoreGraphics top-left coordinates
-    case window(CGWindowID)     // Live fallback
-    case fullscreen             // Live fallback
+    case frozenImage(CGImage)                   // Already cropped/captured from instant freeze-frame
+    case rect(CGRect)                           // Live fallback: CoreGraphics top-left coordinates
+    case window(CGWindowID, fallback: CGImage?) // Occlusion-penetrating window capture (desktopIndependentWindow)
+    case fullscreen                             // Live fallback
     case delayed3s
 }
 
@@ -359,11 +359,10 @@ private final class CaptureOverlayView: NSView {
                     width: hoveredWindow.appKitFrame.width,
                     height: hoveredWindow.appKitFrame.height
                 ).intersection(bounds)
-                if let cropped = cropFrozenImage(localAppKitRect: localRect) {
-                    onComplete(.frozenImage(cropped))
-                } else {
-                    onComplete(.window(hoveredWindow.id))
-                }
+                let fallback = cropFrozenImage(localAppKitRect: localRect)
+                // Always prefer ScreenCaptureKit desktopIndependentWindow so overlapping windows
+                // above the target window are never captured; fallback only if window ID fails.
+                onComplete(.window(hoveredWindow.id, fallback: fallback))
             } else if let frozenImage {
                 onComplete(.frozenImage(frozenImage))
             } else {

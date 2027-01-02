@@ -425,6 +425,9 @@ final class ShelfStore: ObservableObject {
                 if let cgImage = try? await Self.captureCGImage(target: target) {
                     captured = Self.writePNG(cgImage: cgImage, to: destURL)
                 }
+                if !captured, case .window(_, let fallback) = target, let fallback {
+                    captured = Self.writePNG(cgImage: fallback, to: destURL)
+                }
                 if !captured {
                     captured = await Self.runInteractiveFallback(target: target, destURL: destURL)
                 }
@@ -471,15 +474,20 @@ final class ShelfStore: ObservableObject {
             config.showsCursor = false
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
 
-        case .window(let windowID):
+        case .window(let windowID, _):
             guard let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
                 throw NSError(domain: "FileShelf.Screenshot", code: 2)
             }
+            let scales = await screenScalesByDisplayID()
+            let winDisplay = content.displays.first(where: { $0.frame.intersects(scWindow.frame) })
+            let winScale = winDisplay.flatMap { scales[$0.displayID] } ?? scale
+
             let filter = SCContentFilter(desktopIndependentWindow: scWindow)
             let config = SCStreamConfiguration()
-            config.width = max(1, Int((scWindow.frame.width * scale).rounded()))
-            config.height = max(1, Int((scWindow.frame.height * scale).rounded()))
+            config.width = max(1, Int((scWindow.frame.width * winScale).rounded()))
+            config.height = max(1, Int((scWindow.frame.height * winScale).rounded()))
             config.showsCursor = false
+            config.ignoreShadowsSingleWindow = true
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
 
         case .fullscreen, .delayed3s:
