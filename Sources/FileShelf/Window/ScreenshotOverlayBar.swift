@@ -99,8 +99,11 @@ final class ScreenshotSessionController {
         }
 
         if newMode == .fullscreen {
-            // Use the already-frozen primary display snapshot immediately!
-            if let frozen = overlayWindows.first?.frozenImage {
+            // Use the already-frozen snapshot of the display where the mouse currently resides.
+            let mouse = NSEvent.mouseLocation
+            let activeOverlay = overlayWindows.first(where: { $0.frame.contains(mouse) })
+                ?? overlayWindows.first
+            if let frozen = activeOverlay?.frozenImage {
                 completeCapture(target: .frozenImage(frozen))
             } else {
                 completeCapture(target: .fullscreen)

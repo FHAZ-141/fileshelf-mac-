@@ -145,6 +145,9 @@ final class HotKeyManager {
         bindings: [HotKeyAction: HotKeyBinding],
         handler: @escaping @MainActor (HotKeyAction) -> Void
     ) -> [HotKeyAction: HotKeyRegistrationResult] {
+        let wasEscapeEnabled = (escapeHotKeyRef != nil)
+        let savedEscapeHandler = onEscapeTrigger
+
         unregisterAll()
         self.onTrigger = handler
         HotKeyManager.sharedInstance = self
@@ -224,6 +227,10 @@ final class HotKeyManager {
             } else {
                 results[action] = .failed(status)
             }
+        }
+
+        if wasEscapeEnabled, let savedEscapeHandler {
+            setTemporaryEscapeEnabled(true, handler: savedEscapeHandler)
         }
 
         return results

@@ -124,10 +124,33 @@ enum FileActions {
                 proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", urls[0].path, destURL.path]
                 success = (try? proc.run()) != nil && { proc.waitUntilExit(); return proc.terminationStatus == 0 }()
             } else {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-                proc.arguments = ["-r", "-j", "-q", destURL.path] + urls.map(\.path)
-                success = (try? proc.run()) != nil && { proc.waitUntilExit(); return proc.terminationStatus == 0 }()
+                // Stage symlinks in a temp directory so `ditto` preserves folder hierarchy
+                // with zero file copying and automatically disambiguates duplicate basenames.
+                let stageDir = cacheDir.appendingPathComponent("zip-stage-\(shortID)", isDirectory: true)
+                defer { try? FileManager.default.removeItem(at: stageDir) }
+                do {
+                    try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                    var usedNames: Set<String> = []
+                    for url in urls {
+                        let base = url.deletingPathExtension().lastPathComponent
+                        let ext = url.pathExtension
+                        var candidate = url.lastPathComponent
+                        var suffix = 2
+                        while usedNames.contains(candidate.lowercased()) {
+                            candidate = ext.isEmpty ? "\(base)-\(suffix)" : "\(base)-\(suffix).\(ext)"
+                            suffix += 1
+                        }
+                        usedNames.insert(candidate.lowercased())
+                        let linkURL = stageDir.appendingPathComponent(candidate)
+                        try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: url)
+                    }
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                    proc.arguments = ["-c", "-k", "--sequesterRsrc", stageDir.path, destURL.path]
+                    success = (try? proc.run()) != nil && { proc.waitUntilExit(); return proc.terminationStatus == 0 }()
+                } catch {
+                    success = false
+                }
             }
 
             if success && FileManager.default.fileExists(atPath: destURL.path) {
@@ -254,6 +277,32 @@ enum FileActions {
         }
     }
 
+    static func recognizeText(fromCGImage cgImage: CGImage, store: ShelfStore) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+            request.usesLanguageCorrection = true
+
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            do {
+                try handler.perform([request])
+                let lines = (request.results ?? []).compactMap { observation in
+                    observation.topCandidates(1).first?.string
+                }
+                let combined = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !combined.isEmpty else { return }
+
+                Task { @MainActor in
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(combined, forType: .string)
+                    store.addPlainText(combined)
+                }
+            } catch {}
+        }
+    }
+
     static func stripEXIF(items: [ShelfItem], store: ShelfStore) {
         let imageURLs = items.compactMap { isImageItem($0) ? $0.fileURL : nil }
         guard !imageURLs.isEmpty, let cacheDir = try? ShelfStore.ensureCacheDirectory() else { return }
@@ -308,8 +357,9 @@ enum FileActions {
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let shortID = String(UUID().uuidString.prefix(4)).lowercased()
         let displayName = "Merged-\(formatter.string(from: Date())).pdf"
-        let destURL = cacheDir.appendingPathComponent(displayName)
+        let destURL = cacheDir.appendingPathComponent("Merged-\(formatter.string(from: Date()))-\(shortID).pdf")
 
         DispatchQueue.global(qos: .userInitiated).async {
             let doc = PDFDocument()
@@ -334,8 +384,9 @@ enum FileActions {
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let shortID = String(UUID().uuidString.prefix(4)).lowercased()
         let displayName = "Stitched-\(formatter.string(from: Date())).png"
-        let destURL = cacheDir.appendingPathComponent(displayName)
+        let destURL = cacheDir.appendingPathComponent("Stitched-\(formatter.string(from: Date()))-\(shortID).png")
 
         DispatchQueue.global(qos: .userInitiated).async {
             var cgImages: [CGImage] = []

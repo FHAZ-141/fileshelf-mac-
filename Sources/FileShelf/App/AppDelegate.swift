@@ -66,9 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        floatingImageManager.onOCRRequested = { [weak self] url in
+        floatingImageManager.onOCRRequested = { [weak self] url, image in
             guard let self else { return }
-            FileActions.recognizeText(fromURLs: [url], store: self.store)
+            if FileManager.default.fileExists(atPath: url.path) {
+                FileActions.recognizeText(fromURLs: [url], store: self.store)
+            } else if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                FileActions.recognizeText(fromCGImage: cgImage, store: self.store)
+            }
             self.showShelfBelowStatusItem()
         }
 

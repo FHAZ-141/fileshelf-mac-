@@ -158,17 +158,38 @@ final class ShelfDragView: NSView, NSDraggingSource {
             options: nil
         ) as? [NSFilePromiseReceiver], !receivers.isEmpty {
             if let cacheDir = try? ShelfStore.ensureCacheDirectory() {
+                // Capture synchronous fallback payload in case a browser file promise fails (e.g. hotlink/timeout).
+                let fallbackPNGData: Data? = pasteboard.data(forType: .png) ?? {
+                    guard let tiff = pasteboard.data(forType: .tiff),
+                          let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+                    return bitmap.representation(using: .png, properties: [:])
+                }()
+                let fallbackWebURL: URL? = (pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL])?
+                    .first(where: { !$0.isFileURL && ($0.scheme == "http" || $0.scheme == "https") })
+                let fallbackTitle = pasteboard.string(forType: NSPasteboard.PasteboardType("public.url-name"))
+
                 let batchGroupID = UUID()
                 let storeRef = self.store
                 let queue = self.promiseQueue
-                for receiver in receivers {
+                for (idx, receiver) in receivers.enumerated() {
+                    let allowFallback = (idx == 0)
                     Self.receivePromisedFile(
                         receiver: receiver,
                         destination: cacheDir,
                         queue: queue
-                    ) { fileURL in
+                    ) { result in
                         Task { @MainActor in
-                            storeRef.addCachedFile(at: fileURL, intoBatchGroupID: batchGroupID)
+                            switch result {
+                            case .success(let fileURL):
+                                storeRef.addCachedFile(at: fileURL, intoBatchGroupID: batchGroupID)
+                            case .failure:
+                                guard allowFallback else { return }
+                                if let png = fallbackPNGData {
+                                    storeRef.addCachedImageData(png, preferredExtension: "png")
+                                } else if let url = fallbackWebURL {
+                                    storeRef.addWebURL(url, title: fallbackTitle)
+                                }
+                            }
                         }
                     }
                 }
@@ -200,11 +221,14 @@ final class ShelfDragView: NSView, NSDraggingSource {
         receiver: NSFilePromiseReceiver,
         destination: URL,
         queue: OperationQueue,
-        onReceived: @escaping @Sendable (URL) -> Void
+        onReceived: @escaping @Sendable (Result<URL, Error>) -> Void
     ) {
         receiver.receivePromisedFiles(atDestination: destination, options: [:], operationQueue: queue) { fileURL, error in
-            guard error == nil else { return }
-            onReceived(fileURL)
+            if let error {
+                onReceived(.failure(error))
+            } else {
+                onReceived(.success(fileURL))
+            }
         }
     }
 

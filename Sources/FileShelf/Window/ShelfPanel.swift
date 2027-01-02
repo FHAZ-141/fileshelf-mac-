@@ -154,6 +154,8 @@ final class ShelfPanel: NSPanel {
     private func applyContentSurface(cornerRadius: CGFloat) {
         let boundsRect = NSRect(origin: .zero, size: frame.size)
         hasShadow = true
+        // Pure translucent uses a dark tinted surface, so force darkAqua text contrast even in Light Mode.
+        appearance = (materialStyle == .pureTranslucent) ? NSAppearance(named: .darkAqua) : nil
 
         #if compiler(>=6.2)
         if #available(macOS 26.0, *), materialStyle == .systemGlass {
@@ -662,11 +664,6 @@ final class LiquidGlassBackdropView: NSView {
     #endif
     private let legacyEffectView: NSVisualEffectView
     private let solidFallbackView: NSView
-    private var trackingAreaRef: NSTrackingArea?
-
-    var isDockedMode: Bool = false
-    var onHoverChanged: ((Bool) -> Void)?
-    var onDockedTap: (() -> Void)?
 
     init(frame: NSRect, cornerRadius: CGFloat, style: ShelfMaterialStyle) {
         self.cornerRadius = cornerRadius
@@ -801,36 +798,5 @@ final class LiquidGlassBackdropView: NSView {
             hostedView.autoresizingMask = [.width, .height]
             targetContainer.addSubview(hostedView)
         }
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef {
-            removeTrackingArea(trackingAreaRef)
-        }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onHoverChanged?(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        onHoverChanged?(false)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if isDockedMode {
-            onDockedTap?()
-            return
-        }
-        super.mouseDown(with: event)
     }
 }

@@ -69,19 +69,6 @@ enum ScreenshotMode: String, CaseIterable, Identifiable, Sendable {
         case .delayed3s: return "4"
         }
     }
-
-    func screencaptureArguments(outputPath: String) -> [String] {
-        switch self {
-        case .area:
-            return ["-i", "-t", "png", outputPath]
-        case .window:
-            return ["-i", "-W", "-t", "png", outputPath]
-        case .fullscreen:
-            return ["-t", "png", outputPath]
-        case .delayed3s:
-            return ["-T", "3", "-t", "png", outputPath]
-        }
-    }
 }
 
 @MainActor
@@ -97,7 +84,6 @@ final class SettingsStore: ObservableObject {
         static let shiftTriggerEnabled = "fileshelf.shiftTriggerEnabled"
         static let removeAfterDragOut = "fileshelf.removeAfterDragOut"
         static let autoHideWhenEmpty = "fileshelf.autoHideWhenEmpty"
-        static let autoHideDelaySeconds = "fileshelf.autoHideDelaySeconds"
         static let materialStyle = "fileshelf.materialStyle"
         static let lastScreenshotMode = "fileshelf.lastScreenshotMode"
         static let copyScreenshotToClipboard = "fileshelf.copyScreenshotToClipboard"
@@ -142,9 +128,6 @@ final class SettingsStore: ObservableObject {
     }
     @Published var autoHideWhenEmpty: Bool {
         didSet { defaults.set(autoHideWhenEmpty, forKey: Keys.autoHideWhenEmpty); onChanged?() }
-    }
-    @Published var autoHideDelaySeconds: Double {
-        didSet { defaults.set(autoHideDelaySeconds, forKey: Keys.autoHideDelaySeconds); onChanged?() }
     }
     @Published var materialStyle: ShelfMaterialStyle {
         didSet { defaults.set(materialStyle.rawValue, forKey: Keys.materialStyle); onChanged?() }
@@ -207,7 +190,6 @@ final class SettingsStore: ObservableObject {
 
         self.removeAfterDragOut = defaults.object(forKey: Keys.removeAfterDragOut) as? Bool ?? true
         self.autoHideWhenEmpty = defaults.object(forKey: Keys.autoHideWhenEmpty) as? Bool ?? true
-        self.autoHideDelaySeconds = defaults.object(forKey: Keys.autoHideDelaySeconds) as? Double ?? 8.0
         let rawMaterial = defaults.string(forKey: Keys.materialStyle) ?? ShelfMaterialStyle.crispGlass.rawValue
         self.materialStyle = ShelfMaterialStyle(rawValue: rawMaterial) ?? .crispGlass
 
@@ -309,7 +291,6 @@ final class SettingsStore: ObservableObject {
         shiftTriggerEnabled = true
         removeAfterDragOut = true
         autoHideWhenEmpty = true
-        autoHideDelaySeconds = 8
         materialStyle = .crispGlass
         lastScreenshotMode = .area
         copyScreenshotToClipboard = true

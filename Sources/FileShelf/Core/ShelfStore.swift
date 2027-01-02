@@ -175,10 +175,6 @@ final class ShelfStore: ObservableObject {
         groups.flatMap(\.items)
     }
 
-    var prefersCompactLayout: Bool {
-        groups.isEmpty
-    }
-
     // MARK: - Cache Directory Management
 
     static func ensureCacheDirectory() throws -> URL {
@@ -318,7 +314,32 @@ final class ShelfStore: ObservableObject {
 
     // MARK: - Native ScreenCaptureKit Screenshot & Pre-Warmed Freeze-Frame Capture
 
-    private nonisolated(unsafe) static var cachedDisplayFilters: [(displayID: CGDirectDisplayID, filter: SCContentFilter, width: Int, height: Int)] = []
+    private struct CachedDisplayFilter: @unchecked Sendable {
+        let displayID: CGDirectDisplayID
+        let filter: SCContentFilter
+        let width: Int
+        let height: Int
+    }
+
+    private actor DisplayFilterCache {
+        private var filters: [CachedDisplayFilter] = []
+        func get() -> [CachedDisplayFilter] { filters }
+        func set(_ newFilters: [CachedDisplayFilter]) { filters = newFilters }
+    }
+
+    private nonisolated static let displayFilterCache = DisplayFilterCache()
+
+    private nonisolated static func screenScalesByDisplayID() async -> [CGDirectDisplayID: CGFloat] {
+        await MainActor.run {
+            var map: [CGDirectDisplayID: CGFloat] = [:]
+            for screen in NSScreen.screens {
+                if let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                    map[num.uint32Value] = screen.backingScaleFactor
+                }
+            }
+            return map
+        }
+    }
 
     /// Pre-warms ScreenCaptureKit display filters so pressing `⇧⌘S` skips SCShareableContent
     /// enumeration IPC (~150-250ms saved) and freezes open submenus/Control Center instantaneously.
@@ -327,35 +348,37 @@ final class ShelfStore: ObservableObject {
             guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
                 return
             }
-            let scale = await MainActor.run { NSScreen.main?.backingScaleFactor ?? 2.0 }
+            let scales = await screenScalesByDisplayID()
             let filters = content.displays.map { display in
-                (
+                let scale = scales[display.displayID] ?? 2.0
+                return CachedDisplayFilter(
                     displayID: display.displayID,
                     filter: SCContentFilter(display: display, excludingWindows: []),
                     width: max(1, Int((display.frame.width * scale).rounded())),
                     height: max(1, Int((display.frame.height * scale).rounded()))
                 )
             }
-            cachedDisplayFilters = filters
+            await displayFilterCache.set(filters)
         }
     }
 
     nonisolated static func captureFrozenDisplays() async -> [CGDirectDisplayID: CGImage] {
-        var targets = cachedDisplayFilters
+        var targets = await displayFilterCache.get()
         if targets.isEmpty {
             guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
                 return [:]
             }
-            let scale = await MainActor.run { NSScreen.main?.backingScaleFactor ?? 2.0 }
+            let scales = await screenScalesByDisplayID()
             targets = content.displays.map { display in
-                (
+                let scale = scales[display.displayID] ?? 2.0
+                return CachedDisplayFilter(
                     displayID: display.displayID,
                     filter: SCContentFilter(display: display, excludingWindows: []),
                     width: max(1, Int((display.frame.width * scale).rounded())),
                     height: max(1, Int((display.frame.height * scale).rounded()))
                 )
             }
-            cachedDisplayFilters = targets
+            await displayFilterCache.set(targets)
         }
 
         var snapshots: [CGDirectDisplayID: CGImage] = [:]
@@ -383,8 +406,10 @@ final class ShelfStore: ObservableObject {
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let fileName = "Screenshot-\(formatter.string(from: Date())).png"
-        let destURL = cacheDir.appendingPathComponent(fileName)
+        let timestamp = formatter.string(from: Date())
+        let shortID = String(UUID().uuidString.prefix(4)).lowercased()
+        let displayName = "Screenshot-\(timestamp).png"
+        let destURL = cacheDir.appendingPathComponent("Screenshot-\(timestamp)-\(shortID).png")
 
         Task { [weak self] in
             var captured = false
@@ -412,7 +437,7 @@ final class ShelfStore: ObservableObject {
                         pb.clearContents()
                         pb.writeObjects([image])
                     }
-                    self?.addCachedFile(at: destURL, suggestedName: fileName)
+                    self?.addCachedFile(at: destURL, suggestedName: displayName)
                 }
                 onComplete(captured)
             }
@@ -574,7 +599,7 @@ final class ShelfStore: ObservableObject {
         let allIDs = Set(groups.flatMap { $0.items.map(\.id) })
         remove(itemIDs: allIDs, deferFileDeletion: false, recordInHistory: recordInHistory)
         if !recordInHistory {
-            clearHistory()
+            clearHistory(immediate: true)
             for url in pendingCleanupURLs {
                 try? FileManager.default.removeItem(at: url)
             }
@@ -587,16 +612,22 @@ final class ShelfStore: ObservableObject {
         guard let idx = recentHistory.firstIndex(where: { $0.id == id }) else { return }
         var item = recentHistory.remove(at: idx)
         if let url = item.fileURL {
+            pendingCleanupURLs.remove(url)
             item.isMissing = !FileManager.default.fileExists(atPath: url.path)
         }
         guard !allDedupKeys().contains(item.dedupKey) else { return }
         insertNewGroup(items: [item])
     }
 
-    func clearHistory() {
+    func clearHistory(immediate: Bool = false) {
         for item in recentHistory {
             if case .cachedFile(let url, _) = item.kind {
-                try? FileManager.default.removeItem(at: url)
+                if immediate {
+                    pendingCleanupURLs.remove(url)
+                    try? FileManager.default.removeItem(at: url)
+                } else {
+                    scheduleDeferredDeletion(of: url)
+                }
             }
         }
         recentHistory.removeAll()

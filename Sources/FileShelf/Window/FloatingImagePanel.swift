@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 final class FloatingImageManager {
     private var panels: [UUID: FloatingImagePanel] = [:]
-    var onOCRRequested: ((URL) -> Void)?
+    var onOCRRequested: ((URL, NSImage) -> Void)?
 
     func pinImage(at url: URL) {
         guard let image = NSImage(contentsOf: url) else { return }
@@ -14,8 +14,8 @@ final class FloatingImageManager {
             id: id,
             image: image,
             sourceURL: url,
-            onOCR: { [weak self] targetURL in
-                self?.onOCRRequested?(targetURL)
+            onOCR: { [weak self] targetURL, targetImage in
+                self?.onOCRRequested?(targetURL, targetImage)
             },
             onClose: { [weak self] closedID in
                 self?.panels.removeValue(forKey: closedID)
@@ -45,7 +45,7 @@ private final class FloatingImagePanel: NSPanel {
         id: UUID,
         image: NSImage,
         sourceURL: URL,
-        onOCR: @escaping (URL) -> Void,
+        onOCR: @escaping (URL, NSImage) -> Void,
         onClose: @escaping (UUID) -> Void
     ) {
         self.pinID = id
@@ -94,7 +94,7 @@ private final class FloatingImagePanel: NSPanel {
             self?.resetTransform()
         }
         imageView.onOCR = {
-            onOCR(sourceURL)
+            onOCR(sourceURL, image)
         }
         imageView.onClose = { [weak self] in
             self?.closePin()
@@ -108,6 +108,22 @@ private final class FloatingImagePanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) {
         closePin()
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 53 { // Esc
+            closePin()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Esc
+            closePin()
+            return
+        }
+        super.keyDown(with: event)
     }
 
     func showCenteredNearCursor() {
