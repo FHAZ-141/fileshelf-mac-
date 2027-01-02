@@ -26,8 +26,8 @@ public sealed class ScreenshotOverlayWindow : Window
     private readonly System.Windows.Shapes.Rectangle _selectionRect;
     private readonly Border _sizeBadge;
     private readonly TextBlock _sizeBadgeText;
-    private readonly StackPanel _modeBar;
-    private readonly Dictionary<ScreenshotMode, System.Windows.Controls.Button> _modeButtons = [];
+    private readonly Border _modeBar;
+    private readonly Dictionary<ScreenshotMode, (Border Container, SolidColorBrush Bg)> _modeButtons = [];
 
     private System.Windows.Point? _dragStart;
     private Rect _currentRect;
@@ -121,59 +121,65 @@ public sealed class ScreenshotOverlayWindow : Window
         UpdateModeButtons();
     }
 
-    private StackPanel BuildModeBar()
+    private Border BuildModeBar()
     {
-        var border = new Border
-        {
-            CornerRadius = new CornerRadius(14),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(215, 28, 30, 38)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(70, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(8, 6, 8, 6)
-        };
-
         var panel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        foreach (var (mode, label) in new[]
+        foreach (var (mode, glyph, label) in new[]
         {
-            (ScreenshotMode.Area, "区域 (1)"),
-            (ScreenshotMode.Window, "窗口 (2)"),
-            (ScreenshotMode.Fullscreen, "全屏 (3)"),
-            (ScreenshotMode.Delayed3s, "延时3秒 (4)")
+            (ScreenshotMode.Area, "\uE7A8", "区域"),
+            (ScreenshotMode.Window, "\uE737", "窗口"),
+            (ScreenshotMode.Fullscreen, "\uE7F4", "全屏"),
+            (ScreenshotMode.Delayed3s, "\uE916", "延时3秒")
         })
         {
             var m = mode;
-            var btn = new System.Windows.Controls.Button
+            var bg = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 255, 255, 255));
+            var content = new StackPanel
             {
-                Content = label,
-                Margin = new Thickness(3, 0, 3, 0),
-                Padding = new Thickness(10, 5, 10, 5),
-                BorderThickness = new Thickness(0),
-                FontSize = 11.5,
-                Cursor = System.Windows.Input.Cursors.Hand
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
-            btn.Click += (_, e) => { e.Handled = true; SwitchMode(m); };
-            _modeButtons[m] = btn;
-            panel.Children.Add(btn);
+            content.Children.Add(FluentUI.Glyph(glyph, 14, System.Windows.Media.Brushes.White));
+            content.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontFamily = FluentUI.UiFont,
+                FontSize = 10.5,
+                Foreground = System.Windows.Media.Brushes.White,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+
+            var item = new Border
+            {
+                Width = 74,
+                Height = 46,
+                CornerRadius = new CornerRadius(12),
+                Margin = new Thickness(3, 0, 3, 0),
+                Background = bg,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Child = content,
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1)
+            };
+            item.MouseLeftButtonDown += (_, e) => { e.Handled = true; SwitchMode(m); };
+            _modeButtons[m] = (item, bg);
+            panel.Children.Add(item);
         }
 
-        var closeBtn = new System.Windows.Controls.Button
-        {
-            Content = "✕",
-            Margin = new Thickness(6, 0, 0, 0),
-            Width = 26,
-            Height = 26,
-            Foreground = System.Windows.Media.Brushes.White,
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        closeBtn.Click += (_, e) => { e.Handled = true; Cancel(); };
+        var closeBtn = FluentUI.MakeCircleIconButton("\uE711", "取消 (Esc)", Cancel, size: 28, glyphSize: 10);
+        closeBtn.Margin = new Thickness(8, 0, 2, 0);
         panel.Children.Add(closeBtn);
 
-        border.Child = panel;
-        var host = new StackPanel();
-        host.Children.Add(border);
-        return host;
+        return new Border
+        {
+            CornerRadius = new CornerRadius(22),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(215, 22, 24, 30)),
+            BorderBrush = FluentUI.SpecularBorderBrush,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 7, 8, 7),
+            Child = panel
+        };
     }
 
     private void SwitchMode(ScreenshotMode newMode)
@@ -203,13 +209,12 @@ public sealed class ScreenshotOverlayWindow : Window
 
     private void UpdateModeButtons()
     {
-        foreach (var (m, btn) in _modeButtons)
+        foreach (var (m, pair) in _modeButtons)
         {
             bool sel = m == _mode;
-            btn.Foreground = System.Windows.Media.Brushes.White;
-            btn.Background = new SolidColorBrush(sel
-                ? System.Windows.Media.Color.FromRgb(42, 132, 246)
-                : System.Windows.Media.Color.FromArgb(30, 255, 255, 255));
+            pair.Bg.Color = sel
+                ? FluentUI.AccentColor
+                : System.Windows.Media.Color.FromArgb(24, 255, 255, 255);
         }
         Cursor = _mode == ScreenshotMode.Area ? System.Windows.Input.Cursors.Cross : System.Windows.Input.Cursors.Hand;
     }

@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FileShelf.Core;
 using FileShelf.Native;
@@ -15,11 +16,11 @@ public enum ShelfDockEdge { Left, Right }
 
 public sealed class ShelfWindow : Window
 {
-    private const double EmptyWidth = 250;
-    private const double EmptyHeight = 208;
-    private const double ActiveWidth = 414;
-    private const double MinActiveHeight = 136;
-    private const double MaxActiveHeight = 384;
+    private const double EmptyWidth = 256;
+    private const double EmptyHeight = 212;
+    private const double ActiveWidth = 420;
+    private const double MinActiveHeight = 142;
+    private const double MaxActiveHeight = 392;
     private const double DockedWidth = 14;
     private const double DockedHeight = 108;
 
@@ -71,6 +72,7 @@ public sealed class ShelfWindow : Window
         ShowActivated = false;
         AllowsTransparency = false;
         Background = System.Windows.Media.Brushes.Transparent;
+        FontFamily = FluentUI.UiFont;
         Width = EmptyWidth;
         Height = EmptyHeight;
         AllowDrop = true;
@@ -78,10 +80,10 @@ public sealed class ShelfWindow : Window
         _rootGrid = new Grid();
         _outerBorder = new Border
         {
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 255, 255, 255)),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(205, 24, 26, 32)),
+            BorderBrush = FluentUI.SpecularBorderBrush,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(182, 20, 22, 28)),
             Child = _rootGrid
         };
         Content = _outerBorder;
@@ -131,20 +133,21 @@ public sealed class ShelfWindow : Window
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         int corner = _dockedEdge is null ? Win32.DWMWCP_ROUND : Win32.DWMWCP_ROUNDSMALL;
+        _outerBorder.CornerRadius = new CornerRadius(_dockedEdge is null ? 16 : 7);
 
         switch (_materialStyle)
         {
             case ShelfMaterialStyle.PureTranslucent:
                 Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_DISABLE, darkMode: true, cornerPreference: corner);
-                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(228, 22, 24, 30));
+                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(228, 18, 20, 26));
                 break;
             case ShelfMaterialStyle.MicaGlass:
                 Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_MAINWINDOW, darkMode: true, cornerPreference: corner);
-                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(145, 22, 24, 30));
+                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(148, 20, 22, 28));
                 break;
             default:
                 Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_TRANSIENTWINDOW, darkMode: true, cornerPreference: corner);
-                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(168, 24, 26, 32));
+                _outerBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(168, 20, 22, 28));
                 break;
         }
     }
@@ -165,16 +168,19 @@ public sealed class ShelfWindow : Window
 
     public void ShowNearTray()
     {
+        bool wasVisible = IsVisible;
         PrepareForShow(triggeredByDrag: false);
         var wa = SystemParameters.WorkArea;
         Left = wa.Right - Width - 16;
         Top = wa.Bottom - Height - 16;
         Show();
+        if (!wasVisible) FluentUI.PlayEntranceAnimation(_rootGrid, fromOffsetY: 10, durationMs: 180);
         SyncGlobalEscape();
     }
 
     public void ShowNearCursor(bool triggeredByDrag)
     {
+        bool wasVisible = IsVisible;
         PrepareForShow(triggeredByDrag);
         if (Win32.GetCursorPos(out var pt))
         {
@@ -186,6 +192,7 @@ public sealed class ShelfWindow : Window
             Top = Math.Clamp(cy - Height / 2, wa.Top + 12, Math.Max(wa.Top + 12, wa.Bottom - Height - 12));
         }
         Show();
+        if (!wasVisible) FluentUI.PlayEntranceAnimation(_rootGrid, fromOffsetY: -6, durationMs: 170);
         SyncGlobalEscape();
     }
 
@@ -234,6 +241,7 @@ public sealed class ShelfWindow : Window
         Top = Math.Clamp(Top, wa.Top + 12, wa.Bottom - Height - 12);
         ApplyBackdrop();
         RebuildContent();
+        FluentUI.PlayEntranceAnimation(_rootGrid, fromOffsetY: 0, durationMs: 160);
         SyncGlobalEscape();
     }
 
@@ -288,17 +296,17 @@ public sealed class ShelfWindow : Window
         int rightButtons = 2;
         if (hasFiles) rightButtons += 2;
         if (hasImages) rightButtons += 3;
-        double rightH = rightButtons * 32 + 20;
+        double rightH = rightButtons * 33 + 22;
 
         double leftH = 16;
         foreach (var g in _store.Groups)
         {
-            leftH += 56;
-            if (g.IsExpanded && g.IsStack) leftH += g.Items.Count * 32;
+            leftH += 58;
+            if (g.IsExpanded && g.IsStack) leftH += g.Items.Count * 34;
         }
 
         Width = ActiveWidth;
-        Height = Math.Clamp(44 + Math.Max(leftH, rightH), MinActiveHeight, MaxActiveHeight);
+        Height = Math.Clamp(48 + Math.Max(leftH, rightH), MinActiveHeight, MaxActiveHeight);
     }
 
     private void HandleHoverChanged(bool inside)
@@ -337,7 +345,7 @@ public sealed class ShelfWindow : Window
         GlobalEscapeNeededChanged?.Invoke(needEsc);
     }
 
-    // MARK: - OLE Drag & Drop (Destination + Source)
+    // MARK: - OLE Drag & Drop
 
     private void OnShelfDragEnter(object sender, System.Windows.DragEventArgs e)
     {
@@ -371,9 +379,7 @@ public sealed class ShelfWindow : Window
 
     private void UpdateDragBorder()
     {
-        _outerBorder.BorderBrush = _isDragTargeted
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 152, 255))
-            : new SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 255, 255, 255));
+        _outerBorder.BorderBrush = _isDragTargeted ? FluentUI.DragHighlightBorderBrush : FluentUI.SpecularBorderBrush;
         _outerBorder.BorderThickness = new Thickness(_isDragTargeted ? 2 : 1);
     }
 
@@ -412,7 +418,7 @@ public sealed class ShelfWindow : Window
         }
     }
 
-    // MARK: - Dynamic WPF UI Construction
+    // MARK: - Fluent Glass UI Construction
 
     private void RebuildContent()
     {
@@ -421,20 +427,34 @@ public sealed class ShelfWindow : Window
 
         if (_dockedEdge is not null)
         {
-            var pill = new Border
+            var stack = new StackPanel
             {
-                Width = 4,
-                Height = 40,
-                CornerRadius = new CornerRadius(2),
-                Background = _store.IsEmpty
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(140, 255, 255, 255))
-                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 152, 255)),
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = System.Windows.Input.Cursors.Hand
             };
-            pill.MouseLeftButtonDown += (_, _) => Undock();
-            _rootGrid.Children.Add(pill);
+            stack.Children.Add(new Border
+            {
+                Width = 4,
+                Height = 38,
+                CornerRadius = new CornerRadius(2),
+                Background = _store.IsEmpty
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(145, 255, 255, 255))
+                    : FluentUI.AccentBrush
+            });
+            if (_store.TotalItemCount > 0)
+            {
+                stack.Children.Add(new Border
+                {
+                    Width = 5,
+                    Height = 5,
+                    CornerRadius = new CornerRadius(2.5),
+                    Margin = new Thickness(0, 6, 0, 0),
+                    Background = FluentUI.AccentBrush
+                });
+            }
+            stack.MouseLeftButtonDown += (_, _) => Undock();
+            _rootGrid.Children.Add(stack);
             return;
         }
 
@@ -452,7 +472,7 @@ public sealed class ShelfWindow : Window
 
     private UIElement BuildHeader()
     {
-        var bar = new DockPanel { Margin = new Thickness(12, 10, 10, 4), LastChildFill = false };
+        var bar = new DockPanel { Margin = new Thickness(14, 11, 11, 5), LastChildFill = false };
         bar.MouseLeftButtonDown += (_, e) =>
         {
             if (e.LeftButton == MouseButtonState.Pressed)
@@ -463,6 +483,9 @@ public sealed class ShelfWindow : Window
         };
 
         var titleStack = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var trayGlyph = FluentUI.Glyph("\uE896", 12, FluentUI.SubtleTextBrush);
+        trayGlyph.Margin = new Thickness(0, 0, 6, 0);
+        titleStack.Children.Add(trayGlyph);
         titleStack.Children.Add(new TextBlock
         {
             Text = "FileShelf",
@@ -475,10 +498,10 @@ public sealed class ShelfWindow : Window
         {
             titleStack.Children.Add(new Border
             {
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 132, 246)),
+                Background = FluentUI.AccentBrush,
                 CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(6, 0, 0, 0),
+                Padding = new Thickness(6.5, 1.5, 6.5, 1.5),
+                Margin = new Thickness(7, 0, 0, 0),
                 Child = new TextBlock
                 {
                     Text = _store.TotalItemCount.ToString(),
@@ -492,14 +515,14 @@ public sealed class ShelfWindow : Window
         bar.Children.Add(titleStack);
 
         var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        btns.Children.Add(MakeIconBtn(_store.IsPinned ? "📌" : "📍", _store.IsPinned ? "已锁定常驻" : "锁定常驻", () =>
-        {
-            _store.IsPinned = !_store.IsPinned;
-            RebuildContent();
-        }, _store.IsPinned));
-        btns.Children.Add(MakeIconBtn("◫", "停靠到屏边", DockToNearestEdge));
-        btns.Children.Add(MakeIconBtn("⋯", "更多操作", OpenMoreMenu));
-        btns.Children.Add(MakeIconBtn("✕", "隐藏 (Esc)", HideShelf));
+        btns.Children.Add(FluentUI.MakeCircleIconButton(
+            _store.IsPinned ? "\uE840" : "\uE718",
+            _store.IsPinned ? "已锁定常驻" : "锁定常驻（拖空不自动隐藏）",
+            () => { _store.IsPinned = !_store.IsPinned; RebuildContent(); },
+            active: _store.IsPinned));
+        btns.Children.Add(FluentUI.MakeCircleIconButton("\uE8A9", "停靠折叠到屏边", DockToNearestEdge));
+        btns.Children.Add(FluentUI.MakeCircleIconButton("\uE712", "更多操作", OpenMoreMenu));
+        btns.Children.Add(FluentUI.MakeCircleIconButton("\uE711", "隐藏 (Esc)", HideShelf));
         DockPanel.SetDock(btns, Dock.Right);
         bar.Children.Add(btns);
 
@@ -512,28 +535,38 @@ public sealed class ShelfWindow : Window
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
+        var center = new StackPanel
+        {
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var icon = FluentUI.Glyph(_isDragTargeted ? "\uE896" : "\uE710", 24,
+            _isDragTargeted ? FluentUI.AccentBrush : new SolidColorBrush(System.Windows.Media.Color.FromArgb(195, 255, 255, 255)));
+        icon.Margin = new Thickness(0, 0, 0, 7);
+        center.Children.Add(icon);
+        center.Children.Add(new TextBlock
+        {
+            Text = _isDragTargeted ? "松开暂存" : "拖入文件、图片或文本",
+            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(205, 255, 255, 255)),
+            FontSize = 12,
+            FontWeight = FontWeights.Medium
+        });
+
         var dropBox = new Border
         {
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(13),
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(65, 255, 255, 255)),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 255, 255, 255)),
-            Child = new TextBlock
-            {
-                Text = "拖入文件、图片或文本",
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 255, 255, 255)),
-                FontSize = 12,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(52, 255, 255, 255)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(18, 255, 255, 255)),
+            Child = center
         };
         Grid.SetRow(dropBox, 0);
         grid.Children.Add(dropBox);
 
-        var bottom = new UniformGrid { Columns = 2, Margin = new Thickness(0, 8, 0, 0) };
-        var b1 = MakeActionPill("截屏", _onCaptureScreenshot);
+        var bottom = new UniformGrid { Columns = 2, Margin = new Thickness(0, 9, 0, 0) };
+        var b1 = FluentUI.MakePillButton("\uE722", "截屏", "快捷截屏入架", _onCaptureScreenshot, centered: true, height: 29);
         b1.Margin = new Thickness(0, 0, 4, 0);
-        var b2 = MakeActionPill("剪贴板", () => _store.ImportFromClipboard());
+        var b2 = FluentUI.MakePillButton("\uE77F", "剪贴板", "从剪贴板添加", () => _store.ImportFromClipboard(), centered: true, height: 29);
         b2.Margin = new Thickness(4, 0, 0, 0);
         bottom.Children.Add(b1);
         bottom.Children.Add(b2);
@@ -547,13 +580,13 @@ public sealed class ShelfWindow : Window
     {
         var grid = new Grid { Margin = new Thickness(12, 2, 12, 12) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(94) });
 
         var scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Margin = new Thickness(0, 0, 8, 0)
+            Margin = new Thickness(0, 0, 9, 0)
         };
         var listPanel = new StackPanel();
         foreach (var group in _store.Groups)
@@ -572,39 +605,46 @@ public sealed class ShelfWindow : Window
     private UIElement BuildGroupRow(ShelfGroup group)
     {
         var wrapper = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
+
+        var normalBg = System.Windows.Media.Color.FromArgb(24, 255, 255, 255);
+        var hoverBg = System.Windows.Media.Color.FromArgb(46, 255, 255, 255);
+        var cardBg = new SolidColorBrush(normalBg);
+
         var card = new Border
         {
-            CornerRadius = new CornerRadius(10),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 255, 255, 255)),
-            Padding = new Thickness(8, 6, 6, 6),
+            CornerRadius = new CornerRadius(12),
+            Background = cardBg,
+            BorderThickness = new Thickness(0.75),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(28, 255, 255, 255)),
+            Padding = new Thickness(9, 7, 7, 7),
             Cursor = System.Windows.Input.Cursors.Hand
         };
+
+        card.MouseEnter += (_, _) => cardBg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(hoverBg, TimeSpan.FromMilliseconds(110)));
+        card.MouseLeave += (_, _) => cardBg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(normalBg, TimeSpan.FromMilliseconds(140)));
 
         var row = new DockPanel();
         var rightBtns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (group.IsStack)
         {
-            rightBtns.Children.Add(MakeSmallBtn(group.IsExpanded ? "▴" : "▾", () => _store.ToggleExpanded(group.Id)));
+            rightBtns.Children.Add(FluentUI.MakeCircleIconButton(
+                group.IsExpanded ? "\uE70E" : "\uE70D",
+                group.IsExpanded ? "收起明细" : "展开明细",
+                () => _store.ToggleExpanded(group.Id),
+                size: 21, glyphSize: 8.5));
         }
-        rightBtns.Children.Add(MakeSmallBtn("✕", () => _store.RemoveGroup(group.Id)));
+        rightBtns.Children.Add(FluentUI.MakeCircleIconButton(
+            "\uE712", "对此项执行操作", () => OpenGroupItemMenu(group), size: 21, glyphSize: 9.5));
+        rightBtns.Children.Add(FluentUI.MakeCircleIconButton(
+            "\uE711", "移除", () => _store.RemoveGroup(group.Id), size: 21, glyphSize: 8.5));
         DockPanel.SetDock(rightBtns, Dock.Right);
         row.Children.Add(rightBtns);
 
         var left = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var thumb = group.Items.Count > 0 ? _store.GetThumbnail(group.Items[0]) : null;
-        if (thumb is not null)
-        {
-            left.Children.Add(new System.Windows.Controls.Image
-            {
-                Source = thumb,
-                Width = 32,
-                Height = 32,
-                Margin = new Thickness(0, 0, 8, 0),
-                Stretch = Stretch.Uniform
-            });
-        }
+        var thumbHost = BuildThumbnailVisual(group);
+        left.Children.Add(thumbHost);
 
-        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0) };
         textStack.Children.Add(new TextBlock
         {
             Text = group.Title,
@@ -612,21 +652,22 @@ public sealed class ShelfWindow : Window
             FontSize = 12,
             FontWeight = FontWeights.Medium,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 170
+            MaxWidth = group.IsStack ? 142 : 164
         });
         textStack.Children.Add(new TextBlock
         {
             Text = group.Subtitle,
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(170, 255, 255, 255)),
-            FontSize = 10,
+            Foreground = FluentUI.SubtleTextBrush,
+            FontSize = 10.2,
+            Margin = new Thickness(0, 1.5, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 170
+            MaxWidth = group.IsStack ? 142 : 164
         });
         left.Children.Add(textStack);
         row.Children.Add(left);
         card.Child = row;
 
-        // Drag out on mouse drag
+        // Drag out on mouse move
         System.Windows.Point? dragStart = null;
         card.MouseLeftButtonDown += (_, e) => dragStart = e.GetPosition(card);
         card.MouseMove += (_, e) =>
@@ -651,20 +692,21 @@ public sealed class ShelfWindow : Window
             {
                 var sub = new Border
                 {
-                    Margin = new Thickness(12, 3, 0, 0),
-                    Padding = new Thickness(8, 4, 6, 4),
-                    CornerRadius = new CornerRadius(7),
-                    Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(20, 255, 255, 255))
+                    Margin = new Thickness(12, 4, 0, 0),
+                    Padding = new Thickness(8, 5, 6, 5),
+                    CornerRadius = new CornerRadius(9),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(18, 255, 255, 255)),
+                    Cursor = System.Windows.Input.Cursors.Hand
                 };
                 var subDock = new DockPanel();
-                var rm = MakeSmallBtn("✕", () => _store.RemoveItem(item.Id));
+                var rm = FluentUI.MakeCircleIconButton("\uE711", "移除", () => _store.RemoveItem(item.Id), size: 19, glyphSize: 8);
                 DockPanel.SetDock(rm, Dock.Right);
                 subDock.Children.Add(rm);
                 subDock.Children.Add(new TextBlock
                 {
                     Text = item.DisplayName,
                     Foreground = System.Windows.Media.Brushes.White,
-                    FontSize = 11,
+                    FontSize = 11.2,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
@@ -691,6 +733,74 @@ public sealed class ShelfWindow : Window
         return wrapper;
     }
 
+    private UIElement BuildThumbnailVisual(ShelfGroup group)
+    {
+        var grid = new Grid { Width = 38, Height = 36 };
+        var thumb = group.Items.Count > 0 ? _store.GetThumbnail(group.Items[0]) : null;
+
+        if (group.IsStack)
+        {
+            // Back stacked card
+            grid.Children.Add(new Border
+            {
+                Width = 30,
+                Height = 30,
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 255, 255, 255)),
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(-7),
+                Margin = new Thickness(-3, 0, 0, 0)
+            });
+        }
+
+        var front = new Border
+        {
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(30, 255, 255, 255)),
+            ClipToBounds = true
+        };
+        if (thumb is not null)
+        {
+            front.Child = new System.Windows.Controls.Image { Source = thumb, Stretch = Stretch.Uniform };
+        }
+        else
+        {
+            var fallbackGlyph = group.Items.FirstOrDefault()?.Kind switch
+            {
+                ShelfItemKind.WebUrl => "\uE774",
+                ShelfItemKind.PlainText => "\uE8A5",
+                _ => "\uE7C3"
+            };
+            front.Child = FluentUI.Glyph(fallbackGlyph, 16, FluentUI.SubtleTextBrush);
+        }
+        grid.Children.Add(front);
+
+        if (group.IsStack)
+        {
+            var badge = new Border
+            {
+                Background = FluentUI.AccentBrush,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(5, 0.5, 5, 0.5),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -3, -3, 0),
+                Child = new TextBlock
+                {
+                    Text = group.Items.Count.ToString(),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.Bold
+                }
+            };
+            grid.Children.Add(badge);
+        }
+
+        return grid;
+    }
+
     private UIElement BuildRightRail()
     {
         var all = _store.AllItems;
@@ -699,27 +809,63 @@ public sealed class ShelfWindow : Window
         bool hasImages = images.Count > 0;
 
         var stack = new StackPanel();
+        void AddRail(string glyph, string label, string help, Action onClick, bool destructive = false)
+        {
+            var btn = FluentUI.MakePillButton(glyph, label, help, onClick, destructive: destructive, height: 28);
+            btn.Margin = new Thickness(0, 0, 0, 5);
+            stack.Children.Add(btn);
+        }
+
         if (hasFiles)
-            stack.Children.Add(MakeRailBtn("预览", () => FileActions.OpenDefaultPreview(all)));
+            AddRail("\uE890", "预览", "使用默认程序预览 (空格)", () => FileActions.OpenDefaultPreview(all));
 
         if (hasImages)
         {
-            stack.Children.Add(MakeRailBtn("OCR", () => FileActions.RecognizeText(images, _store)));
-            stack.Children.Add(MakeRailBtn("贴图", () =>
+            AddRail("\uE8C1", "OCR", "离线识别图片文字（自动复制并入架）", () => FileActions.RecognizeText(images, _store));
+            AddRail("\uE718", "贴图", "钉在桌面悬浮对照（滚轮缩放）", () =>
             {
                 if (images[0].FilePath is { } p) _onPinImage(p);
-            }));
-            stack.Children.Add(MakeRailBtn("图片 ▾", () => OpenImageMenu(images)));
+            });
+            AddRail("\uEB9F", "图片 ▾", "图片标注 / 转格式 / 去 EXIF / 拼长图", () => OpenImageMenu(images));
         }
 
         if (hasFiles)
+            AddRail("\uE7B8", "打包", "一键打包为 ZIP", () => FileActions.CreateZipArchive(all, _store));
+
+        AddRail("\uE8C8", "复制", "复制全部到剪贴板", () => FileActions.CopyToClipboard(all));
+        AddRail("\uE74D", "清空", "清空全部", () => _store.ClearAll(), destructive: true);
+        return stack;
+    }
+
+    private void OpenGroupItemMenu(ShelfGroup group)
+    {
+        var items = group.Items;
+        var menu = new ContextMenu();
+        bool hasFiles = items.Any(i => i.HasValidFile);
+        var images = items.Where(i => i.IsImage).ToList();
+
+        if (hasFiles)
         {
-            stack.Children.Add(MakeRailBtn("打包", () => FileActions.CreateZipArchive(all, _store)));
+            AddMenuItem(menu, "打开预览", () => FileActions.OpenDefaultPreview(items));
+            if (images.Count > 0)
+            {
+                AddMenuItem(menu, "OCR 识别文字", () => FileActions.RecognizeText(images, _store));
+                if (images[0].FilePath is { } firstImg)
+                {
+                    AddMenuItem(menu, "标注图片…", () => _onAnnotateImage(firstImg));
+                    AddMenuItem(menu, "钉在桌面悬浮贴图", () => _onPinImage(firstImg));
+                }
+            }
+            AddMenuItem(menu, "压缩为 ZIP", () => FileActions.CreateZipArchive(items, _store));
+            menu.Items.Add(new Separator());
+            AddMenuItem(menu, "在资源管理器中显示", () => FileActions.RevealInExplorer(items));
+            AddMenuItem(menu, "复制文件路径", () => FileActions.CopyPaths(items));
         }
 
-        stack.Children.Add(MakeRailBtn("复制", () => FileActions.CopyToClipboard(all)));
-        stack.Children.Add(MakeRailBtn("清空", () => _store.ClearAll(), destructive: true));
-        return stack;
+        AddMenuItem(menu, "复制到剪贴板", () => FileActions.CopyToClipboard(items));
+        menu.Items.Add(new Separator());
+        AddMenuItem(menu, "从架子移除", () => _store.RemoveGroup(group.Id));
+        menu.IsOpen = true;
     }
 
     private void OpenImageMenu(List<ShelfItem> images)
@@ -727,9 +873,7 @@ public sealed class ShelfWindow : Window
         var menu = new ContextMenu();
         if (images[0].FilePath is { } firstPath)
         {
-            var ann = new MenuItem { Header = "标注图片（红框 / 箭头 / 马赛克）" };
-            ann.Click += (_, _) => _onAnnotateImage(firstPath);
-            menu.Items.Add(ann);
+            AddMenuItem(menu, "标注图片（红框 / 箭头 / 马赛克）", () => _onAnnotateImage(firstPath));
             menu.Items.Add(new Separator());
         }
 
@@ -797,75 +941,5 @@ public sealed class ShelfWindow : Window
         var item = new MenuItem { Header = header };
         item.Click += (_, _) => onClick();
         menu.Items.Add(item);
-    }
-
-    private static System.Windows.Controls.Button MakeIconBtn(string text, string tooltip, Action onClick, bool active = false)
-    {
-        var btn = new System.Windows.Controls.Button
-        {
-            Content = text,
-            ToolTip = tooltip,
-            Width = 24,
-            Height = 24,
-            Margin = new Thickness(3, 0, 0, 0),
-            Foreground = active ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(80, 170, 255)) : System.Windows.Media.Brushes.White,
-            Background = new SolidColorBrush(active ? System.Windows.Media.Color.FromArgb(65, 56, 152, 255) : System.Windows.Media.Color.FromArgb(32, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            FontSize = 11,
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        btn.Click += (_, _) => onClick();
-        return btn;
-    }
-
-    private static System.Windows.Controls.Button MakeSmallBtn(string text, Action onClick)
-    {
-        var btn = new System.Windows.Controls.Button
-        {
-            Content = text,
-            Width = 20,
-            Height = 20,
-            Margin = new Thickness(2, 0, 0, 0),
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 255, 255, 255)),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(28, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            FontSize = 10,
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        btn.Click += (_, _) => onClick();
-        return btn;
-    }
-
-    private static System.Windows.Controls.Button MakeActionPill(string text, Action onClick)
-    {
-        var btn = new System.Windows.Controls.Button
-        {
-            Content = text,
-            Height = 28,
-            Foreground = System.Windows.Media.Brushes.White,
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            FontSize = 11.5,
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        btn.Click += (_, _) => onClick();
-        return btn;
-    }
-
-    private static System.Windows.Controls.Button MakeRailBtn(string text, Action onClick, bool destructive = false)
-    {
-        var btn = new System.Windows.Controls.Button
-        {
-            Content = text,
-            Height = 27,
-            Margin = new Thickness(0, 0, 0, 5),
-            Foreground = destructive ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 110, 110)) : System.Windows.Media.Brushes.White,
-            Background = new SolidColorBrush(destructive ? System.Windows.Media.Color.FromArgb(45, 255, 68, 68) : System.Windows.Media.Color.FromArgb(35, 255, 255, 255)),
-            BorderThickness = new Thickness(0),
-            FontSize = 11.5,
-            Cursor = System.Windows.Input.Cursors.Hand
-        };
-        btn.Click += (_, _) => onClick();
-        return btn;
     }
 }

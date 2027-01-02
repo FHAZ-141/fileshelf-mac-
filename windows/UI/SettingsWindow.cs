@@ -1,7 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Forms;
+using System.Windows.Interop;
+using System.Windows.Media;
 using FileShelf.Core;
+using FileShelf.Native;
 
 namespace FileShelf.UI;
 
@@ -16,28 +19,37 @@ public sealed class SettingsWindow : Window
         _onCheckUpdates = onCheckUpdates;
 
         Title = "FileShelf 偏好设置";
-        Width = 480;
-        Height = 440;
+        Width = 500;
+        Height = 460;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FontFamily = FluentUI.UiFont;
+        Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 26, 32));
+        Foreground = System.Windows.Media.Brushes.White;
 
-        var root = new DockPanel { Margin = new Thickness(12) };
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            Win32.ApplyWindowBackdrop(hwnd, Win32.DWMSBT_MAINWINDOW, darkMode: true);
+        };
 
-        var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var root = new DockPanel { Margin = new Thickness(14) };
+
+        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         var ver = new TextBlock
         {
             Text = $"FileShelf Windows v{UpdateChecker.CurrentVersion}",
             VerticalAlignment = VerticalAlignment.Center,
-            Opacity = 0.65
+            Foreground = FluentUI.SubtleTextBrush,
+            FontSize = 11.5
         };
         DockPanel.SetDock(ver, Dock.Left);
         footer.Children.Add(ver);
 
         var rightBtns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        var upd = new System.Windows.Controls.Button { Content = "检查更新", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
-        upd.Click += (_, _) => _onCheckUpdates();
-        var reset = new System.Windows.Controls.Button { Content = "恢复默认", Padding = new Thickness(10, 4, 10, 4) };
-        reset.Click += (_, _) => { _settings.ResetToDefaults(); Close(); };
+        var upd = FluentUI.MakePillButton("\uE72C", "检查更新", "检查 GitHub Releases", _onCheckUpdates, height: 28);
+        upd.Margin = new Thickness(0, 0, 8, 0);
+        var reset = FluentUI.MakePillButton("\uE777", "恢复默认", "重置所有设置", () => { _settings.ResetToDefaults(); Close(); }, height: 28);
         rightBtns.Children.Add(upd);
         rightBtns.Children.Add(reset);
         DockPanel.SetDock(rightBtns, Dock.Right);
@@ -46,22 +58,72 @@ public sealed class SettingsWindow : Window
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
 
-        var tabs = new System.Windows.Controls.TabControl();
-        tabs.Items.Add(new TabItem { Header = "通用与外观", Content = BuildGeneralTab() });
-        tabs.Items.Add(new TabItem { Header = "快捷键与截屏", Content = BuildHotKeysTab() });
-        tabs.Items.Add(new TabItem { Header = "监控文件夹", Content = BuildFoldersTab() });
-        root.Children.Add(tabs);
+        // Clean segmented tab switcher (native dark Fluent look)
+        var tabBar = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        var contentHost = new Border();
 
+        void SelectTab(int index)
+        {
+            contentHost.Child = index switch
+            {
+                0 => BuildGeneralTab(),
+                1 => BuildHotKeysTab(),
+                _ => BuildFoldersTab()
+            };
+        }
+
+        var t0 = FluentUI.MakePillButton("\uE790", "通用与外观", "外观与唤出方式", () => SelectTab(0), height: 30);
+        t0.Margin = new Thickness(0, 0, 8, 0);
+        var t1 = FluentUI.MakePillButton("\uE765", "快捷键与截屏", "全局热键与截屏", () => SelectTab(1), height: 30);
+        t1.Margin = new Thickness(0, 0, 8, 0);
+        var t2 = FluentUI.MakePillButton("\uE8B7", "监控文件夹", "自动落盘入架目录", () => SelectTab(2), height: 30);
+        tabBar.Children.Add(t0);
+        tabBar.Children.Add(t1);
+        tabBar.Children.Add(t2);
+
+        DockPanel.SetDock(tabBar, Dock.Top);
+        root.Children.Add(tabBar);
+        root.Children.Add(contentHost);
         Content = root;
+
+        SelectTab(0);
     }
 
     private UIElement BuildGeneralTab()
     {
-        var panel = new StackPanel { Margin = new Thickness(10) };
+        var panel = new StackPanel();
 
-        var matRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-        matRow.Children.Add(new TextBlock { Text = "窗口材质：", VerticalAlignment = VerticalAlignment.Center, Width = 90 });
-        var matCombo = new System.Windows.Controls.ComboBox { Width = 180 };
+        var appearanceCard = MakeSectionCard("外观与行为", new UIElement[]
+        {
+            MakeMaterialRow(),
+            MakeCheck("开机自动启动 FileShelf", _settings.LaunchAtLogin, v => _settings.LaunchAtLogin = v),
+            MakeCheck("拖出成功后自动移除卡片", _settings.Data.RemoveAfterDragOut, v => { _settings.Data.RemoveAfterDragOut = v; _settings.Save(); }),
+            MakeCheck("文件处理完变空后自动隐藏架子", _settings.Data.AutoHideWhenEmpty, v => { _settings.Data.AutoHideWhenEmpty = v; _settings.Save(); })
+        });
+        panel.Children.Add(appearanceCard);
+
+        var triggerCard = MakeSectionCard("拖拽唤出方式", new UIElement[]
+        {
+            MakeCheck("拖拽时按下 Shift 唤出", _settings.Data.ShiftTriggerEnabled, v => { _settings.Data.ShiftTriggerEnabled = v; _settings.Save(); }),
+            MakeCheck("拖拽时晃动光标唤出", _settings.Data.ShakeEnabled, v => { _settings.Data.ShakeEnabled = v; _settings.Save(); }),
+            MakeCheck("拖拽贴近左右屏边唤出", _settings.Data.EdgeTriggerEnabled, v => { _settings.Data.EdgeTriggerEnabled = v; _settings.Save(); })
+        });
+        panel.Children.Add(triggerCard);
+
+        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    private UIElement MakeMaterialRow()
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 2, 0, 8) };
+        row.Children.Add(new TextBlock
+        {
+            Text = "窗口玻璃材质",
+            Foreground = System.Windows.Media.Brushes.White,
+            FontSize = 12.5,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var matCombo = new System.Windows.Controls.ComboBox { Width = 176 };
         matCombo.Items.Add("轻量亚克力 (Acrylic)");
         matCombo.Items.Add("极速透明 (零模糊)");
         matCombo.Items.Add("系统云母 (Mica)");
@@ -74,53 +136,57 @@ public sealed class SettingsWindow : Window
                 _settings.Save();
             }
         };
-        matRow.Children.Add(matCombo);
-        panel.Children.Add(matRow);
-
-        panel.Children.Add(MakeCheck("开机自动启动 FileShelf", _settings.LaunchAtLogin, v => _settings.LaunchAtLogin = v));
-        panel.Children.Add(MakeCheck("拖出成功后自动移除卡片", _settings.Data.RemoveAfterDragOut, v => { _settings.Data.RemoveAfterDragOut = v; _settings.Save(); }));
-        panel.Children.Add(MakeCheck("文件处理完变空后自动隐藏架子", _settings.Data.AutoHideWhenEmpty, v => { _settings.Data.AutoHideWhenEmpty = v; _settings.Save(); }));
-
-        panel.Children.Add(new Separator { Margin = new Thickness(0, 8, 0, 8) });
-        panel.Children.Add(MakeCheck("拖拽时按下 Shift 唤出", _settings.Data.ShiftTriggerEnabled, v => { _settings.Data.ShiftTriggerEnabled = v; _settings.Save(); }));
-        panel.Children.Add(MakeCheck("拖拽时晃动光标唤出", _settings.Data.ShakeEnabled, v => { _settings.Data.ShakeEnabled = v; _settings.Save(); }));
-        panel.Children.Add(MakeCheck("拖拽贴近左右屏边唤出", _settings.Data.EdgeTriggerEnabled, v => { _settings.Data.EdgeTriggerEnabled = v; _settings.Save(); }));
-
-        return new ScrollViewer { Content = panel };
+        DockPanel.SetDock(matCombo, Dock.Right);
+        row.Children.Insert(0, matCombo);
+        return row;
     }
 
     private UIElement BuildHotKeysTab()
     {
-        var panel = new StackPanel { Margin = new Thickness(10) };
-        panel.Children.Add(new TextBlock { Text = $"快捷截屏入架：{_settings.Data.ScreenshotHotKey.DisplayString}", Margin = new Thickness(0, 4, 0, 8) });
-        panel.Children.Add(new TextBlock { Text = $"显示 / 隐藏暂存架：{_settings.Data.ToggleShelfHotKey.DisplayString}", Margin = new Thickness(0, 4, 0, 8) });
-        panel.Children.Add(new TextBlock { Text = $"从剪贴板一键入架：{_settings.Data.ClipboardHotKey.DisplayString}", Margin = new Thickness(0, 4, 0, 12) });
-        panel.Children.Add(MakeCheck("截屏后同时复制到剪贴板（可直接 Ctrl+V 粘贴）", _settings.Data.CopyScreenshotToClipboard, v =>
+        var panel = new StackPanel();
+        panel.Children.Add(MakeSectionCard("全局快捷键", new UIElement[]
         {
-            _settings.Data.CopyScreenshotToClipboard = v;
-            _settings.Save();
+            MakeKeyRow("快捷截屏入架", _settings.Data.ScreenshotHotKey.DisplayString),
+            MakeKeyRow("显示 / 隐藏暂存架", _settings.Data.ToggleShelfHotKey.DisplayString),
+            MakeKeyRow("从剪贴板一键入架", _settings.Data.ClipboardHotKey.DisplayString)
+        }));
+        panel.Children.Add(MakeSectionCard("截屏行为", new UIElement[]
+        {
+            MakeCheck("截屏后同时复制到剪贴板（可直接 Ctrl+V 粘贴）", _settings.Data.CopyScreenshotToClipboard, v =>
+            {
+                _settings.Data.CopyScreenshotToClipboard = v;
+                _settings.Save();
+            })
         }));
         return panel;
     }
 
     private UIElement BuildFoldersTab()
     {
-        var panel = new StackPanel { Margin = new Thickness(10) };
-        panel.Children.Add(MakeCheck("监控「下载」文件夹 (Downloads)", _settings.Data.WatchDownloads, v => { _settings.Data.WatchDownloads = v; _settings.Save(foldersChanged: true); }));
-        panel.Children.Add(MakeCheck("监控「桌面」文件夹 (Desktop)", _settings.Data.WatchDesktop, v => { _settings.Data.WatchDesktop = v; _settings.Save(foldersChanged: true); }));
+        var panel = new StackPanel();
+        panel.Children.Add(MakeSectionCard("常用目录（新文件落盘自动入架）", new UIElement[]
+        {
+            MakeCheck("监控「下载」文件夹 (Downloads)", _settings.Data.WatchDownloads, v => { _settings.Data.WatchDownloads = v; _settings.Save(foldersChanged: true); }),
+            MakeCheck("监控「桌面」文件夹 (Desktop)", _settings.Data.WatchDesktop, v => { _settings.Data.WatchDesktop = v; _settings.Save(foldersChanged: true); })
+        }));
 
-        var list = new System.Windows.Controls.ListBox { Height = 120, Margin = new Thickness(0, 8, 0, 8) };
+        var list = new System.Windows.Controls.ListBox
+        {
+            Height = 105,
+            Margin = new Thickness(0, 4, 0, 8),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(24, 255, 255, 255)),
+            Foreground = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(0)
+        };
         void RefreshList()
         {
             list.Items.Clear();
             foreach (var f in _settings.Data.CustomWatchedFolders) list.Items.Add(f);
         }
         RefreshList();
-        panel.Children.Add(list);
 
-        var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        var addBtn = new System.Windows.Controls.Button { Content = "添加目录…", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
-        addBtn.Click += (_, _) =>
+        var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        var addBtn = FluentUI.MakePillButton("\uE710", "添加目录…", "选择自定义目录", () =>
         {
             using var dlg = new FolderBrowserDialog();
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
@@ -132,9 +198,9 @@ public sealed class SettingsWindow : Window
                     RefreshList();
                 }
             }
-        };
-        var rmBtn = new System.Windows.Controls.Button { Content = "移除选中", Padding = new Thickness(10, 4, 10, 4) };
-        rmBtn.Click += (_, _) =>
+        }, height: 27);
+        addBtn.Margin = new Thickness(0, 0, 8, 0);
+        var rmBtn = FluentUI.MakePillButton("\uE74D", "移除选中", "移除选中的目录", () =>
         {
             if (list.SelectedItem is string s)
             {
@@ -142,12 +208,59 @@ public sealed class SettingsWindow : Window
                 _settings.Save(foldersChanged: true);
                 RefreshList();
             }
-        };
-        row.Children.Add(addBtn);
-        row.Children.Add(rmBtn);
-        panel.Children.Add(row);
+        }, destructive: true, height: 27);
+        btnRow.Children.Add(addBtn);
+        btnRow.Children.Add(rmBtn);
 
+        panel.Children.Add(MakeSectionCard("自定义监控目录", new UIElement[] { list, btnRow }));
         return panel;
+    }
+
+    private static UIElement MakeSectionCard(string title, IEnumerable<UIElement> children)
+    {
+        var inner = new StackPanel();
+        inner.Children.Add(new TextBlock
+        {
+            Text = title,
+            Foreground = FluentUI.SubtleTextBrush,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+        foreach (var c in children) inner.Children.Add(c);
+
+        return new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(20, 255, 255, 255)),
+            BorderThickness = new Thickness(0.75),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(28, 255, 255, 255)),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 0, 0, 10),
+            Child = inner
+        };
+    }
+
+    private static UIElement MakeKeyRow(string label, string keyText)
+    {
+        var dock = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+        var badge = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(32, 255, 255, 255)),
+            Padding = new Thickness(10, 3, 10, 3),
+            Child = new TextBlock { Text = keyText, Foreground = System.Windows.Media.Brushes.White, FontSize = 11.5 }
+        };
+        DockPanel.SetDock(badge, Dock.Right);
+        dock.Children.Add(badge);
+        dock.Children.Add(new TextBlock
+        {
+            Text = label,
+            Foreground = System.Windows.Media.Brushes.White,
+            FontSize = 12.5,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return dock;
     }
 
     private static System.Windows.Controls.CheckBox MakeCheck(string text, bool initial, Action<bool> onChanged)
@@ -155,6 +268,8 @@ public sealed class SettingsWindow : Window
         var cb = new System.Windows.Controls.CheckBox
         {
             Content = text,
+            Foreground = System.Windows.Media.Brushes.White,
+            FontSize = 12.5,
             IsChecked = initial,
             Margin = new Thickness(0, 4, 0, 4)
         };

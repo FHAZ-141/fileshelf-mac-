@@ -212,18 +212,7 @@ struct ShelfContentView: View {
         help: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(active ? Color.accentColor : Color.secondary)
-                .frame(width: 23, height: 23)
-                .background(
-                    active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.09),
-                    in: Circle()
-                )
-        }
-        .buttonStyle(.plain)
-        .help(help)
+        HoverCircleButton(icon: icon, active: active, help: help, action: action)
     }
 
     // MARK: - Empty State
@@ -256,18 +245,18 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.10), in: Capsule())
+                        .background(Color.primary.opacity(0.11), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle())
 
                 Button(action: onImportClipboard) {
                     Label("剪贴板", systemImage: "doc.on.clipboard")
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.10), in: Capsule())
+                        .background(Color.primary.opacity(0.11), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SpringPressButtonStyle())
             }
         }
         .padding(.horizontal, 12)
@@ -289,9 +278,16 @@ struct ShelfContentView: View {
                         onPinImage: onPinImage,
                         onAnnotateImage: onAnnotateImage
                     )
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: .top).combined(with: .opacity),
+                            removal: .scale(scale: 0.92).combined(with: .opacity)
+                        )
+                    )
                 }
             }
             .padding(.vertical, 2)
+            .animation(.spring(response: 0.28, dampingFraction: 0.84), value: store.groups)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -406,6 +402,60 @@ struct ShelfContentView: View {
         isDestructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
+        HoverRailButton(icon: icon, label: label, help: help, isDestructive: isDestructive, action: action)
+    }
+}
+
+private struct SpringPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .opacity(configuration.isPressed ? 0.82 : 1.0)
+            .animation(.spring(response: 0.2, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+private struct HoverCircleButton: View {
+    let icon: String
+    let active: Bool
+    let help: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(active ? Color.accentColor : (isHovered ? Color.primary : Color.secondary))
+                .frame(width: 23, height: 23)
+                .background(
+                    active
+                        ? Color.accentColor.opacity(isHovered ? 0.30 : 0.22)
+                        : Color.primary.opacity(isHovered ? 0.16 : 0.09),
+                    in: Circle()
+                )
+        }
+        .buttonStyle(SpringPressButtonStyle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
+        .help(help)
+    }
+}
+
+private struct HoverRailButton: View {
+    let icon: String
+    let label: String
+    let help: String
+    let isDestructive: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon)
@@ -415,16 +465,23 @@ struct ShelfContentView: View {
                     .font(.system(size: 11, weight: .medium))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isDestructive ? Color.red.opacity(0.92) : Color.primary)
+            .foregroundStyle(isDestructive ? Color.red.opacity(0.95) : Color.primary)
             .padding(.horizontal, 9)
             .frame(height: 27)
             .frame(maxWidth: .infinity)
             .background(
-                isDestructive ? Color.red.opacity(0.14) : Color.primary.opacity(0.10),
+                isDestructive
+                    ? Color.red.opacity(isHovered ? 0.24 : 0.14)
+                    : Color.primary.opacity(isHovered ? 0.18 : 0.10),
                 in: Capsule()
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SpringPressButtonStyle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
         .help(help)
     }
 }
@@ -528,7 +585,9 @@ private struct ShelfGroupRow: View {
                 .padding(.trailing, 7)
             }
             .onHover { hovering in
-                isHovered = hovering
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHovered = hovering
+                }
             }
 
             if group.isExpanded && group.isStack {
@@ -550,6 +609,7 @@ private struct ShelfGroupRow: View {
                     }
                 }
                 .padding(.leading, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }

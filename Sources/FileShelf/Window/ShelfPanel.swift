@@ -367,8 +367,7 @@ final class ShelfPanel: NSPanel {
         }
 
         setFrameOrigin(origin)
-        alphaValue = 1.0
-        orderFrontRegardless()
+        presentAnimated(fromOffsetY: 8)
         syncGlobalEscapeState()
     }
 
@@ -399,9 +398,30 @@ final class ShelfPanel: NSPanel {
         }
 
         setFrameOrigin(origin)
-        alphaValue = 1.0
-        orderFrontRegardless()
+        presentAnimated(fromOffsetY: -6)
         syncGlobalEscapeState()
+    }
+
+    private func presentAnimated(fromOffsetY offsetY: CGFloat) {
+        let wasVisible = isVisible
+        if wasVisible {
+            alphaValue = 1.0
+            orderFrontRegardless()
+            return
+        }
+
+        let targetOrigin = frame.origin
+        let startOrigin = NSPoint(x: targetOrigin.x, y: targetOrigin.y + offsetY)
+        setFrameOrigin(startOrigin)
+        alphaValue = 0.0
+        orderFrontRegardless()
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.17
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            animator().alphaValue = 1.0
+            animator().setFrameOrigin(targetOrigin)
+        }
     }
 
     func dockToNearestEdge(animated: Bool) {
@@ -431,8 +451,8 @@ final class ShelfPanel: NSPanel {
 
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                ctx.duration = 0.22
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 animator().setFrame(targetFrame, display: true)
             }
         } else {
@@ -467,8 +487,8 @@ final class ShelfPanel: NSPanel {
         let targetFrame = NSRect(origin: origin, size: targetSize)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                ctx.duration = 0.22
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 animator().setFrame(targetFrame, display: true)
             }
         } else {
@@ -491,8 +511,25 @@ final class ShelfPanel: NSPanel {
         openedByDragGesture = false
         hadItemsSinceShown = false
         cancelPendingHide()
-        orderOut(nil)
+
+        guard isVisible else {
+            syncGlobalEscapeState()
+            return
+        }
+
         syncGlobalEscapeState()
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.13
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.alphaValue < 0.05 else { return }
+                self.orderOut(nil)
+                self.alphaValue = 1.0
+                self.syncGlobalEscapeState()
+            }
+        })
     }
 
     private func checkAutoDockAfterMove() {
@@ -552,8 +589,8 @@ final class ShelfPanel: NSPanel {
         let targetFrame = NSRect(origin: newOrigin, size: targetSize)
         if animated && isVisible {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 animator().setFrame(targetFrame, display: true)
             }
         } else {
