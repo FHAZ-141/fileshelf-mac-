@@ -16,6 +16,9 @@ struct ShelfContentView: View {
     let onClose: () -> Void
     let onQuit: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hoverPoint: CGPoint?
+
     var body: some View {
         Group {
             if store.isDockedToEdge {
@@ -38,27 +41,102 @@ struct ShelfContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(
-            // Lightweight specular glass rim (0 GPU blur passes, crisp on any wallpaper).
-            RoundedRectangle(
-                cornerRadius: store.isDockedToEdge ? 7 : 20,
-                style: .continuous
-            )
-            .strokeBorder(
-                store.isDragTargeted
-                    ? AnyShapeStyle(Color.accentColor)
-                    : AnyShapeStyle(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.08)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    ),
-                lineWidth: store.isDragTargeted ? 2.5 : 0.9
-            )
-            .animation(.easeInOut(duration: 0.14), value: store.isDragTargeted)
+        .background(crystalGlassSheenOverlay)
+        .overlay(crystalGlassBorderOverlay)
+        .modifier(AlwaysActiveMaterialModifier())
+        .onContinuousHover { phase in
+            guard store.materialStyle == .crispGlass, !store.isDockedToEdge else {
+                if hoverPoint != nil { hoverPoint = nil }
+                return
+            }
+            switch phase {
+            case .active(let location):
+                hoverPoint = location
+            case .ended:
+                withAnimation(.easeOut(duration: 0.22)) {
+                    hoverPoint = nil
+                }
+            }
+        }
+    }
+
+    /// Curved glass top sheen + interactive pointer-following specular glow (0 idle CPU).
+    @ViewBuilder
+    private var crystalGlassSheenOverlay: some View {
+        if store.materialStyle == .crispGlass && !store.isDockedToEdge {
+            let isLight = (colorScheme == .light)
+            ZStack {
+                // Clean bright glass wash removes any gray cast on white/bright backdrops.
+                (isLight ? Color.white.opacity(0.24) : Color.white.opacity(0.04))
+
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(isLight ? 0.36 : 0.16), location: 0.0),
+                        .init(color: Color.white.opacity(isLight ? 0.08 : 0.04), location: 0.25),
+                        .init(color: Color.clear, location: 0.55),
+                        .init(color: Color.white.opacity(isLight ? 0.14 : 0.05), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                if let pt = hoverPoint {
+                    RadialGradient(
+                        colors: [Color.white.opacity(isLight ? 0.28 : 0.14), Color.clear],
+                        center: .center,
+                        startRadius: 4,
+                        endRadius: 115
+                    )
+                    .frame(width: 230, height: 230)
+                    .position(pt)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .allowsHitTesting(false)
-        )
+        }
+    }
+
+    /// Dual-layer Fresnel optical glass rim (bright clean specular highlight without muddy dark tint).
+    private var crystalGlassBorderOverlay: some View {
+        let radius: CGFloat = store.isDockedToEdge ? 7 : 20
+        let isCrystal = (store.materialStyle == .crispGlass && !store.isDockedToEdge)
+        let isLight = (colorScheme == .light)
+
+        return ZStack {
+            if isCrystal && !store.isDragTargeted {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(
+                        isLight ? Color.black.opacity(0.08) : Color.black.opacity(0.18),
+                        lineWidth: 0.5
+                    )
+            }
+
+            RoundedRectangle(cornerRadius: max(1, radius - 0.5), style: .continuous)
+                .inset(by: isCrystal && !store.isDragTargeted ? 0.5 : 0)
+                .strokeBorder(
+                    store.isDragTargeted
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(
+                            LinearGradient(
+                                stops: isCrystal
+                                    ? [
+                                        .init(color: Color.white.opacity(isLight ? 0.88 : 0.58), location: 0.0),
+                                        .init(color: Color.white.opacity(isLight ? 0.34 : 0.16), location: 0.48),
+                                        .init(color: Color.white.opacity(isLight ? 0.65 : 0.34), location: 1.0)
+                                    ]
+                                    : [
+                                        .init(color: Color.white.opacity(0.32), location: 0.0),
+                                        .init(color: Color.white.opacity(0.08), location: 1.0)
+                                    ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        ),
+                    lineWidth: store.isDragTargeted ? 2.5 : (isCrystal ? 1.0 : 0.9)
+                )
+        }
+        .animation(.easeInOut(duration: 0.14), value: store.isDragTargeted)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Docked Edge Breathing Tab
@@ -82,6 +160,28 @@ struct ShelfContentView: View {
         .help("悬停或点击展开 FileShelf")
     }
 
+    private var isSystemGlass: Bool {
+        store.materialStyle == .systemGlass
+    }
+
+    private var isCrystalGlass: Bool {
+        store.materialStyle == .crispGlass
+    }
+
+    /// Adaptive high-legibility surface fill: bright white-frosted capsules in Light Mode
+    /// (avoiding muddy gray overlays) and crisp translucent pills in Dark Mode.
+    private func surfaceFill(normal: Double, hovered: Double = 0, isHovered: Bool = false) -> Color {
+        if isSystemGlass {
+            return Color(nsColor: .windowBackgroundColor).opacity(isHovered ? max(hovered, 0.68) : max(normal, 0.52))
+        }
+        if isCrystalGlass {
+            return colorScheme == .light
+                ? Color.white.opacity(isHovered ? 0.72 : 0.52)
+                : Color.white.opacity(isHovered ? 0.18 : 0.11)
+        }
+        return Color.primary.opacity(isHovered ? hovered : normal)
+    }
+
     // MARK: - Header Bar
 
     private var headerBar: some View {
@@ -89,16 +189,17 @@ struct ShelfContentView: View {
             HStack(spacing: 6) {
                 Image(systemName: "tray.and.arrow.down.fill")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isSystemGlass ? Color.primary.opacity(0.85) : Color.secondary)
                 Text("FileShelf")
                     .font(.system(size: 13, weight: .semibold))
+                    .shadow(color: isSystemGlass ? Color(nsColor: .windowBackgroundColor).opacity(0.6) : .clear, radius: 3)
                 if store.totalItemCount > 0 {
                     Text("\(store.totalItemCount)")
                         .font(.system(size: 10.5, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 1.5)
-                        .background(Color.accentColor, in: Capsule())
+                        .background(Color.blue, in: Capsule())
                 }
             }
 
@@ -184,9 +285,9 @@ struct ShelfContentView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isSystemGlass ? Color.primary.opacity(0.85) : Color.secondary)
                         .frame(width: 23, height: 23)
-                        .background(Color.primary.opacity(0.09), in: Circle())
+                        .background(surfaceFill(normal: 0.09), in: Circle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -212,7 +313,7 @@ struct ShelfContentView: View {
         help: String,
         action: @escaping () -> Void
     ) -> some View {
-        HoverCircleButton(icon: icon, active: active, help: help, action: action)
+        HoverCircleButton(icon: icon, active: active, isSystemGlass: isSystemGlass, help: help, action: action)
     }
 
     // MARK: - Empty State
@@ -231,10 +332,14 @@ struct ShelfContentView: View {
                     .foregroundStyle(Color.primary.opacity(0.80))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isSystemGlass ? Color(nsColor: .windowBackgroundColor).opacity(0.36) : Color.clear)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        store.isDragTargeted ? Color.accentColor : Color.primary.opacity(0.16),
+                        store.isDragTargeted ? Color.accentColor : Color.primary.opacity(isSystemGlass ? 0.24 : 0.16),
                         style: StrokeStyle(lineWidth: 1, dash: [5, 4])
                     )
             )
@@ -245,7 +350,7 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.11), in: Capsule())
+                        .background(surfaceFill(normal: 0.11), in: Capsule())
                 }
                 .buttonStyle(SpringPressButtonStyle())
 
@@ -254,7 +359,7 @@ struct ShelfContentView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(Color.primary.opacity(0.11), in: Capsule())
+                        .background(surfaceFill(normal: 0.11), in: Capsule())
                 }
                 .buttonStyle(SpringPressButtonStyle())
             }
@@ -364,7 +469,7 @@ struct ShelfContentView: View {
                     .padding(.horizontal, 9)
                     .frame(height: 27)
                     .frame(maxWidth: .infinity)
-                    .background(Color.primary.opacity(0.10), in: Capsule())
+                    .background(surfaceFill(normal: 0.10), in: Capsule())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -402,7 +507,14 @@ struct ShelfContentView: View {
         isDestructive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        HoverRailButton(icon: icon, label: label, help: help, isDestructive: isDestructive, action: action)
+        HoverRailButton(
+            icon: icon,
+            label: label,
+            help: help,
+            isDestructive: isDestructive,
+            isSystemGlass: isSystemGlass,
+            action: action
+        )
     }
 }
 
@@ -418,6 +530,7 @@ private struct SpringPressButtonStyle: ButtonStyle {
 private struct HoverCircleButton: View {
     let icon: String
     let active: Bool
+    let isSystemGlass: Bool
     let help: String
     let action: () -> Void
 
@@ -427,12 +540,14 @@ private struct HoverCircleButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(active ? Color.accentColor : (isHovered ? Color.primary : Color.secondary))
+                .foregroundStyle(active ? Color.accentColor : (isHovered || isSystemGlass ? Color.primary : Color.secondary))
                 .frame(width: 23, height: 23)
                 .background(
                     active
-                        ? Color.accentColor.opacity(isHovered ? 0.30 : 0.22)
-                        : Color.primary.opacity(isHovered ? 0.16 : 0.09),
+                        ? Color.accentColor.opacity(isHovered ? 0.34 : 0.24)
+                        : (isSystemGlass
+                            ? Color(nsColor: .windowBackgroundColor).opacity(isHovered ? 0.74 : 0.54)
+                            : Color.primary.opacity(isHovered ? 0.16 : 0.09)),
                     in: Circle()
                 )
         }
@@ -451,6 +566,7 @@ private struct HoverRailButton: View {
     let label: String
     let help: String
     let isDestructive: Bool
+    let isSystemGlass: Bool
     let action: () -> Void
 
     @State private var isHovered = false
@@ -471,9 +587,20 @@ private struct HoverRailButton: View {
             .frame(maxWidth: .infinity)
             .background(
                 isDestructive
-                    ? Color.red.opacity(isHovered ? 0.24 : 0.14)
-                    : Color.primary.opacity(isHovered ? 0.18 : 0.10),
+                    ? (isSystemGlass
+                        ? Color(nsColor: .windowBackgroundColor).opacity(isHovered ? 0.80 : 0.64)
+                        : Color.red.opacity(isHovered ? 0.24 : 0.14))
+                    : (isSystemGlass
+                        ? Color(nsColor: .windowBackgroundColor).opacity(isHovered ? 0.76 : 0.58)
+                        : Color.primary.opacity(isHovered ? 0.18 : 0.10)),
                 in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        isDestructive && isSystemGlass ? Color.red.opacity(0.35) : Color.primary.opacity(isSystemGlass ? 0.10 : 0.0),
+                        lineWidth: 0.75
+                    )
             )
         }
         .buttonStyle(SpringPressButtonStyle())
@@ -538,7 +665,19 @@ private struct ShelfGroupRow: View {
                 .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.primary.opacity(isHovered ? 0.14 : 0.08))
+                        .fill(
+                            store.materialStyle == .systemGlass
+                                ? Color(nsColor: .windowBackgroundColor).opacity(isHovered ? 0.76 : 0.58)
+                                : Color.primary.opacity(isHovered ? 0.14 : 0.08)
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(
+                            Color.primary.opacity(store.materialStyle == .systemGlass ? 0.10 : 0.0),
+                            lineWidth: 0.75
+                        )
+                        .allowsHitTesting(false)
                 )
                 .overlay(
                     AppKitDragBridge(
@@ -849,6 +988,16 @@ private struct StackedThumbnailView: View {
                 .background(Color.accentColor, in: Capsule())
                 .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
                 .offset(x: 4, y: -3)
+        }
+    }
+}
+
+private struct AlwaysActiveMaterialModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.materialActiveAppearance(.active)
+        } else {
+            content
         }
     }
 }

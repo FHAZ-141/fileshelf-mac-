@@ -10,7 +10,7 @@ enum ShelfMaterialStyle: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .crispGlass: return "轻量玻璃"
+        case .crispGlass: return "水晶玻璃"
         case .pureTranslucent: return "极速透明"
         case .systemGlass: return "系统液态"
         }

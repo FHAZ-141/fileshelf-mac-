@@ -27,6 +27,7 @@ final class ShelfPanel: NSPanel {
     #if compiler(>=6.2)
     private var directGlassViewStorage: AnyObject?
     #endif
+    private var crystalContainerView: NSView?
     private var legacyEffectView: NSVisualEffectView?
     private var solidFallbackView: NSView?
     private var isPointerInside = false
@@ -83,7 +84,9 @@ final class ShelfPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
-        becomesKeyOnlyIfNeeded = true
+        // Allow non-activating panel to hold key-window status without activating the app,
+        // keeping macOS 26/27 NSGlassEffectView in its crystal-clear refracting active state.
+        becomesKeyOnlyIfNeeded = false
         animationBehavior = .utilityWindow
 
         trackingView.autoresizingMask = [.width, .height]
@@ -166,6 +169,9 @@ final class ShelfPanel: NSPanel {
                 glass = NSGlassEffectView(frame: boundsRect)
                 glass.tintColor = nil
                 glass.style = .clear
+                if #available(macOS 27.0, *) {
+                    glass.effectIsInteractive = true
+                }
                 glass.autoresizingMask = [.width, .height]
                 directGlassViewStorage = glass
             }
@@ -207,20 +213,40 @@ final class ShelfPanel: NSPanel {
             solid.layer?.cornerRadius = cornerRadius
             targetHost = solid
         } else {
-            let fx = legacyEffectView ?? {
-                let v = NSVisualEffectView(frame: boundsRect)
-                v.material = .hudWindow
-                v.blendingMode = .behindWindow
-                v.state = .active
-                v.wantsLayer = true
-                v.layer?.masksToBounds = true
-                v.autoresizingMask = [.width, .height]
-                self.legacyEffectView = v
-                return v
+            // Decouple backdrop from content: putting NSVisualEffectView as a sibling behind trackingView
+            // lets us lower the frost opacity (0.46) for crystal clarity while keeping text & buttons 100% sharp
+            // and completely immune to window-focus graying.
+            let container = crystalContainerView ?? {
+                let host = NSView(frame: boundsRect)
+                host.wantsLayer = true
+                host.layer?.backgroundColor = NSColor.clear.cgColor
+                host.layer?.masksToBounds = true
+                host.autoresizingMask = [.width, .height]
+
+                let fx = NSVisualEffectView(frame: boundsRect)
+                // `.underWindowBackground` avoids the gray/muddy tint of `.hudWindow`,
+                // delivering clean optical blur without dimming when unfocused.
+                fx.material = .underWindowBackground
+                fx.blendingMode = .behindWindow
+                fx.state = .active
+                fx.isEmphasized = false
+                fx.alphaValue = 0.56
+                fx.translatesAutoresizingMaskIntoConstraints = false
+                host.addSubview(fx)
+                NSLayoutConstraint.activate([
+                    fx.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                    fx.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                    fx.topAnchor.constraint(equalTo: host.topAnchor),
+                    fx.bottomAnchor.constraint(equalTo: host.bottomAnchor)
+                ])
+                self.legacyEffectView = fx
+                self.crystalContainerView = host
+                return host
             }()
-            fx.frame = boundsRect
-            fx.layer?.cornerRadius = cornerRadius
-            targetHost = fx
+            container.frame = boundsRect
+            container.layer?.cornerRadius = cornerRadius
+            legacyEffectView?.state = .active
+            targetHost = container
         }
 
         if contentView !== targetHost {
@@ -251,7 +277,7 @@ final class ShelfPanel: NSPanel {
             glass.cornerRadius = radius
         }
         #endif
-        legacyEffectView?.layer?.cornerRadius = radius
+        crystalContainerView?.layer?.cornerRadius = radius
         solidFallbackView?.layer?.cornerRadius = radius
     }
 
@@ -262,6 +288,11 @@ final class ShelfPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        legacyEffectView?.state = .active
+    }
 
     override func cancelOperation(_ sender: Any?) {
         hideShelf()
@@ -314,6 +345,14 @@ final class ShelfPanel: NSPanel {
         if count > 0 {
             if isVisible {
                 hadItemsSinceShown = true
+                if dockedEdge == nil {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isVisible, self.dockedEdge == nil, NSEvent.pressedMouseButtons == 0 else { return }
+                        if !self.isKeyWindow {
+                            self.makeKey()
+                        }
+                    }
+                }
             }
             cancelPendingHide()
         } else if isVisible && hadItemsSinceShown && autoHideWhenEmpty && !store.isPinned && dockedEdge == nil {
@@ -367,7 +406,7 @@ final class ShelfPanel: NSPanel {
         }
 
         setFrameOrigin(origin)
-        presentAnimated(fromOffsetY: 8)
+        presentAnimated(fromOffsetY: 8, makeKey: true)
         syncGlobalEscapeState()
     }
 
@@ -398,15 +437,25 @@ final class ShelfPanel: NSPanel {
         }
 
         setFrameOrigin(origin)
-        presentAnimated(fromOffsetY: -6)
+        presentAnimated(fromOffsetY: -6, makeKey: !triggeredByDrag)
         syncGlobalEscapeState()
     }
 
-    private func presentAnimated(fromOffsetY offsetY: CGFloat) {
+    private func presentAnimated(fromOffsetY offsetY: CGFloat, makeKey: Bool) {
         let wasVisible = isVisible
         if wasVisible {
             alphaValue = 1.0
-            orderFrontRegardless()
+            if makeKey {
+                makeKeyAndOrderFront(nil)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isVisible, self.dockedEdge == nil, NSEvent.pressedMouseButtons == 0 else { return }
+                    if !self.isKeyWindow {
+                        self.makeKey()
+                    }
+                }
+            } else {
+                orderFrontRegardless()
+            }
             return
         }
 
@@ -414,7 +463,19 @@ final class ShelfPanel: NSPanel {
         let startOrigin = NSPoint(x: targetOrigin.x, y: targetOrigin.y + offsetY)
         setFrameOrigin(startOrigin)
         alphaValue = 0.0
-        orderFrontRegardless()
+        if makeKey {
+            makeKeyAndOrderFront(nil)
+            // NSStatusBarButton click tracking can resign key on the same runloop turn;
+            // re-assert key on the next tick so NSGlassEffectView reliably stays in active clear state.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isVisible, self.dockedEdge == nil, NSEvent.pressedMouseButtons == 0 else { return }
+                if !self.isKeyWindow {
+                    self.makeKey()
+                }
+            }
+        } else {
+            orderFrontRegardless()
+        }
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.17
@@ -494,7 +555,7 @@ final class ShelfPanel: NSPanel {
         } else {
             setFrame(targetFrame, display: true)
         }
-        orderFrontRegardless()
+        makeKeyAndOrderFront(nil)
         syncGlobalEscapeState()
     }
 
@@ -624,6 +685,9 @@ final class ShelfPanel: NSPanel {
             store.refreshAvailability()
             if !isHidingAfterEmptied {
                 cancelPendingHide()
+            }
+            if materialStyle == .systemGlass && !isKeyWindow && NSEvent.pressedMouseButtons == 0 {
+                makeKey()
             }
         }
         syncGlobalEscapeState()
